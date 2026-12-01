@@ -75,10 +75,18 @@ async def health():
 
 # ─── Tournaments ───────────────────────────────────────────
 
+@app.get("/api/tournaments/active/list")
+async def tournaments_active_list(_user=Depends(get_tg_user)):
+    """Everything running right now. One entry on an ordinary evening, two when
+    the club splits the courts."""
+    return {"items": await q.get_active_tournaments()}
+
+
 @app.get("/api/tournaments/active")
-async def tournaments_active(_user=Depends(get_tg_user)):
-    """Currently running (or in setup) tournament. Null if none."""
-    t = await q.get_active_tournament()
+async def tournaments_active(tid: int | None = None, user=Depends(get_tg_user)):
+    """The tournament this caller should see: the one asked for, or the one
+    they are playing in, or the newest. Null if none."""
+    t = await q.get_active_tournament(tid=tid, for_tg=user.get("id"))
     if not t:
         return {"tournament": None}
 

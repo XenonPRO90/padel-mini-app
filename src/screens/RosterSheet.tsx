@@ -1,3 +1,4 @@
+import { useActiveTournament } from '../api/activeTournament';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
@@ -139,7 +140,7 @@ export function RosterSheet({ tid, roundMatches, onClose }: Props) {
 
 // ───────── Player picker (library minus current roster) ─────────
 function PlayerPicker({
-  tid: _tid, oldPlayer, busy, onClose, onPick,
+  tid, oldPlayer, busy, onClose, onPick,
 }: {
   tid: number;
   oldPlayer: MatchPlayer;
@@ -154,10 +155,7 @@ function PlayerPicker({
   });
 
   // Pull current roster ids from cache via the active-tournament query.
-  const active = useQuery<{ round?: { matches?: Match[] } }>({
-    queryKey: ['active-tournament'],
-    queryFn: () => api('/api/tournaments/active'),
-  });
+  const active = useActiveTournament(tid);
   const inTournament = new Set<number>();
   for (const m of active.data?.round?.matches ?? []) {
     [...m.team1, ...m.team2].forEach((p) => inTournament.add(p.player_id));
