@@ -1,5 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/client';
+import { useActiveTournament } from '../api/activeTournament';
 import { useMe } from '../api/me';
 import { usePlayerProfile } from '../api/players';
 import { T } from '../lib/tokens';
@@ -7,25 +6,22 @@ import { EHero, EDivider, EGoldFrame, ELabel } from '../lib/elegant';
 import { Avatar } from './PlayersScreen';
 import { CasualPendingBanner } from '../components/CasualPendingBanner';
 import { useT } from '../lib/i18n';
-import type { ActiveTournamentResponse } from '../lib/types';
 
 interface Props {
   onOpenProfile: () => void;
   onOpenClub: () => void;
   onOpenLiveRound: () => void;
   onOrganizeCasual?: () => void;
+  tid?: number | null;
 }
 
 // Personalized home for a linked, non-admin participant.
-export function PlayerHome({ onOpenProfile, onOpenClub, onOpenLiveRound, onOrganizeCasual }: Props) {
+export function PlayerHome({ onOpenProfile, onOpenClub, onOpenLiveRound, onOrganizeCasual, tid }: Props) {
   const tx = useT();
   const { data: me } = useMe();
   const pid = me?.player?.id;
   const { data: profile } = usePlayerProfile(pid ?? 0);
-  const { data: active } = useQuery<ActiveTournamentResponse>({
-    queryKey: ['active-tournament'],
-    queryFn: () => api('/api/tournaments/active'),
-  });
+  const { data: active } = useActiveTournament(tid);
 
   if (!me?.player) return null;
   const s = profile?.stats;

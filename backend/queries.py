@@ -10,11 +10,51 @@ from .db import conn, rows_to_list, row_to_dict
 
 # ─── Tournaments ───────────────────────────────────────────
 
-async def get_active_tournament():
+async def get_active_tournaments() -> list[dict]:
+    """Every tournament that has not finished, newest first.
+
+    The club started running two of them on the same evening, so "the active
+    tournament" stopped being a single thing (Roman, 2026-12-01). Nothing in
+    the data model ever forbade it — only this lookup, which took the newest
+    and ignored the rest.
+    """
     async with conn() as db:
         cur = await db.execute(
-            "SELECT * FROM tournaments WHERE status IN ('setup','active') ORDER BY id DESC LIMIT 1"
-        )
+            """SELECT t.*,
+                      (SELECT COUNT(*) FROM tournament_players tp
+                        WHERE tp.tournament_id = t.id) AS players
+                 FROM tournaments t
+                WHERE t.status IN ('setup','active')
+                ORDER BY t.id DESC""")
+        return [row_to_dict(r) for r in await cur.fetchall()]
+
+
+async def get_active_tournament(tid: int | None = None, for_tg: int | None = None):
+    """The tournament a particular caller should be looking at.
+
+    An explicit id wins. Otherwise, when a player is taking part in exactly one
+    of the evening's tournaments, that is theirs — with two running at once, a
+    player should not have to pick the right one out of a list. Everyone else
+    gets the newest, which is what the app did when there was only ever one.
+    """
+    async with conn() as db:
+        if tid is not None:
+            cur = await db.execute(
+                "SELECT * FROM tournaments WHERE id=? AND status IN ('setup','active')",
+                (tid,))
+            return row_to_dict(await cur.fetchone())
+        if for_tg is not None:
+            cur = await db.execute(
+                """SELECT t.* FROM tournaments t
+                     JOIN tournament_players tp ON tp.tournament_id = t.id
+                     JOIN players p ON p.id = tp.player_id
+                    WHERE p.telegram_id = ? AND t.status IN ('setup','active')
+                    ORDER BY t.id DESC""", (for_tg,))
+            mine = [row_to_dict(r) for r in await cur.fetchall()]
+            if len(mine) == 1:
+                return mine[0]
+        cur = await db.execute(
+            "SELECT * FROM tournaments WHERE status IN ('setup','active') ORDER BY id DESC LIMIT 1")
         return row_to_dict(await cur.fetchone())
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TabBar } from './components/TabBar';
+import { TournamentSwitcher } from './components/TournamentSwitcher';
 import { HomeScreen } from './screens/HomeScreen';
 import { PlayersScreen } from './screens/PlayersScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
@@ -122,6 +123,9 @@ export default function App() {
   // its filters reset, and you had to scroll all the way down again (Roman,
   // 2026-11-23). The browser restores scrollTop of a hidden subtree on its own,
   // so nothing has to be remembered by hand.
+  // Which of the evening's tournaments the admin is looking at. null means
+  // "let the server choose", which is right until two are running at once.
+  const [activeTid, setActiveTid] = useState<number | null>(null);
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set<Tab>(['tournament']));
   useEffect(() => {
     setVisited((prev) => (prev.has(tab) ? prev : new Set(prev).add(tab)));
@@ -150,7 +154,10 @@ export default function App() {
       }}>
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           {homePane('tournament',
+            <>
+            <TournamentSwitcher tid={activeTid} onPick={setActiveTid} />
             <HomeRouter
+              tid={activeTid}
               onOpenLiveRound={() => push({ name: 'liveRound' })}
               onCreateTournament={() => push({ name: 'wizard' })}
               onTournamentFinished={(tid) => setStack([{ name: 'home' }, { name: 'celebration', tid }])}
@@ -158,6 +165,7 @@ export default function App() {
               onOpenClub={() => setTab('club')}
               onOrganizeCasual={() => push({ name: 'casualCreate' })}
             />
+            </>
           )}
           {homePane('players',
             <PlayersScreen
@@ -180,6 +188,7 @@ export default function App() {
           )}
           {top.name === 'liveRound' && (
             <LiveRoundScreen
+              tid={activeTid}
               onBack={pop}
               onShareSchedule={() => push({ name: 'schedulePoster' })}
               onFinished={(tid) => setStack([{ name: 'home' }, { name: 'celebration', tid }])}
@@ -246,19 +255,21 @@ export default function App() {
 // Role-aware first screen (the 'tournament' tab). Inside the provider so it can
 // read /api/me: admins → management home, linked players → personal dashboard,
 // brand-new users → welcome + join.
-function HomeRouter({ onOpenLiveRound, onCreateTournament, onTournamentFinished, onOpenMyProfile, onOpenClub, onOrganizeCasual }: {
+function HomeRouter({ onOpenLiveRound, onCreateTournament, onTournamentFinished, onOpenMyProfile, onOpenClub, onOrganizeCasual, tid }: {
   onOpenLiveRound: () => void;
   onCreateTournament: () => void;
   onTournamentFinished: (tid: number) => void;
   onOpenMyProfile: (p: Player) => void;
   onOpenClub: () => void;
   onOrganizeCasual: () => void;
+  tid: number | null;
 }) {
   const { data: me, isLoading } = useMe();
   if (isLoading) return null;
   if (me && !me.is_admin && me.player) {
     return (
       <PlayerHome
+        tid={tid}
         onOpenProfile={() => onOpenMyProfile(me.player!)}
         onOpenClub={onOpenClub}
         onOpenLiveRound={onOpenLiveRound}
@@ -271,6 +282,7 @@ function HomeRouter({ onOpenLiveRound, onCreateTournament, onTournamentFinished,
   }
   return (
     <HomeScreen
+      tid={tid}
       onOpenLiveRound={onOpenLiveRound}
       onCreateTournament={onCreateTournament}
       onTournamentFinished={onTournamentFinished}

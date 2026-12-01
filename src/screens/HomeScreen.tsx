@@ -1,5 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/client';
+import { useActiveTournament } from '../api/activeTournament';
 import { useNextRound, useFinishTournament } from '../api/mutations';
 import { useMe } from '../api/me';
 import { JoinBanner } from './JoinBanner';
@@ -10,21 +9,18 @@ import { LeaderboardRow } from '../components/Leaderboard';
 import { MainCTA } from '../components/MainCTA';
 import { ELabel, EHero, EDivider, EBtn, EGoldFrame, ELogo, EBallIcon } from '../lib/elegant';
 import { useT } from '../lib/i18n';
-import type { ActiveTournamentResponse } from '../lib/types';
 
 interface Props {
   onOpenLiveRound?: () => void;
   onCreateTournament?: () => void;
   onTournamentFinished?: (tid: number) => void;
   onOrganizeCasual?: () => void;
+  /** Which of the evening's tournaments to show; null = let the server choose. */
+  tid?: number | null;
 }
 
-export function HomeScreen({ onOpenLiveRound, onCreateTournament, onTournamentFinished, onOrganizeCasual }: Props) {
-  const { data, isLoading, error, refetch } = useQuery<ActiveTournamentResponse>({
-    queryKey: ['active-tournament'],
-    queryFn: () => api('/api/tournaments/active'),
-    refetchOnWindowFocus: true,
-  });
+export function HomeScreen({ onOpenLiveRound, onCreateTournament, onTournamentFinished, onOrganizeCasual, tid }: Props) {
+  const { data, isLoading, error, refetch } = useActiveTournament(tid);
   const nextRound = useNextRound();
   const finishTour = useFinishTournament();
   const { data: me } = useMe();

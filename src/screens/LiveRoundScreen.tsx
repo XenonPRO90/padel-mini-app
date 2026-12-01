@@ -1,6 +1,5 @@
+import { useActiveTournament } from '../api/activeTournament';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/client';
 import { useNextRound, useUndoLastRound, useEliminate, useSwapPlayers } from '../api/mutations';
 import { useMe } from '../api/me';
 import { T } from '../lib/tokens';
@@ -10,7 +9,7 @@ import { CourtSheet } from './CourtSheet';
 import { RosterSheet } from './RosterSheet';
 import { NotifyRoundModal } from '../components/NotifyRoundModal';
 import { ELabel, EShareIcon, EPeopleIcon } from '../lib/elegant';
-import { groups8CourtTag, type ActiveTournamentResponse, type Match, type MatchPlayer } from '../lib/types';
+import { groups8CourtTag, type Match, type MatchPlayer } from '../lib/types';
 
 // Telegram's WebApp.showConfirm (window.confirm is unreliable in the in-app
 // WebView); falls back to window.confirm outside Telegram.
@@ -26,13 +25,11 @@ interface Props {
   onBack: () => void;
   onShareSchedule?: () => void;
   onFinished?: (tid: number) => void;
+  tid?: number | null;
 }
 
-export function LiveRoundScreen({ onBack, onShareSchedule, onFinished }: Props) {
-  const { data, isLoading } = useQuery<ActiveTournamentResponse>({
-    queryKey: ['active-tournament'],
-    queryFn: () => api('/api/tournaments/active'),
-  });
+export function LiveRoundScreen({ onBack, onShareSchedule, onFinished, tid }: Props) {
+  const { data, isLoading } = useActiveTournament(tid);
   const [openMatch, setOpenMatch] = useState<Match | null>(null);
   const [rosterOpen, setRosterOpen] = useState(false);
   const [elimOpen, setElimOpen] = useState(false);
