@@ -1,4 +1,5 @@
 import { useActiveTournament, useActiveTournaments } from '../api/activeTournament';
+import { useMe } from '../api/me';
 import { T } from '../lib/tokens';
 
 /**
@@ -10,14 +11,36 @@ import { T } from '../lib/tokens';
  * than the id we asked for: with nothing pinned the server picks, and for a
  * player that is the one they are playing in, not simply the newest.
  */
-export function TournamentSwitcher({ tid, onPick }: {
+export function TournamentSwitcher({ tid, onPick, onCreate }: {
   tid: number | null;
   onPick: (tid: number) => void;
+  onCreate?: () => void;
 }) {
   const { data } = useActiveTournaments();
   const { data: current } = useActiveTournament(tid);
+  const { data: me } = useMe();
   const items = data?.items ?? [];
-  if (items.length < 2) return null;
+  const isAdmin = !!me?.is_admin;
+
+  // With nothing running, the empty home screen already offers the big call to
+  // action — this row would only repeat it.
+  if (items.length === 0) return null;
+  // One tournament and an admin: no switching to do, but the way to start the
+  // second one has to exist somewhere. The home screen hides its "start a
+  // tournament" button the moment one is running, which left the club able to
+  // switch between two tournaments it had no way to create (Liza, 2026-12-02).
+  if (items.length === 1) {
+    if (!isAdmin || !onCreate) return null;
+    return (
+      <div style={{ padding: '8px 16px 0' }}>
+        <button onClick={onCreate} style={{
+          width: '100%', padding: '7px 10px', borderRadius: 999, cursor: 'pointer',
+          border: `1px dashed ${T.paperEdge}`, background: 'transparent', color: T.muted,
+          fontFamily: T.fontDisplay, fontSize: 12.5,
+        }}>+ ещё один турнир параллельно</button>
+      </div>
+    );
+  }
   const activeId = current?.tournament?.id ?? tid ?? items[0].id;
 
   return (
@@ -44,6 +67,13 @@ export function TournamentSwitcher({ tid, onPick }: {
           </button>
         );
       })}
+      {isAdmin && onCreate && (
+        <button onClick={onCreate} title="Ещё один турнир" style={{
+          flex: '0 0 auto', padding: '7px 12px', borderRadius: 999, cursor: 'pointer',
+          border: `1px dashed ${T.paperEdge}`, background: 'transparent', color: T.muted,
+          fontFamily: T.fontDisplay, fontSize: 14, lineHeight: 1,
+        }}>+</button>
+      )}
     </div>
   );
 }

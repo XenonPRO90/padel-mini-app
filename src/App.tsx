@@ -155,7 +155,7 @@ export default function App() {
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           {homePane('tournament',
             <>
-            <TournamentSwitcher tid={activeTid} onPick={setActiveTid} />
+            <TournamentSwitcher tid={activeTid} onPick={setActiveTid} onCreate={() => push({ name: 'wizard' })} />
             <HomeRouter
               tid={activeTid}
               onOpenLiveRound={() => push({ name: 'liveRound' })}
