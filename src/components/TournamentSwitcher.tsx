@@ -53,7 +53,7 @@ export function TournamentSwitcher({ tid, onPick, onCreate }: {
   if (items.length === 1) {
     if (!isAdmin || !onCreate) return null;
     return (
-      <div style={{ padding: '8px 16px 0' }}>
+      <div style={{ padding: '8px 16px 0', flexShrink: 0 }}>
         <button onClick={onCreate} style={{
           width: '100%', padding: '7px 10px', borderRadius: 999, cursor: 'pointer',
           border: `1px dashed ${T.paperEdge}`, background: 'transparent', color: T.muted,
@@ -62,11 +62,20 @@ export function TournamentSwitcher({ tid, onPick, onCreate }: {
       </div>
     );
   }
+  // Players are handed the tournament they are playing in and never choose —
+  // a second pill would only let them open one they are not part of.
+  if (!isAdmin) return null;
   const activeId = current?.tournament?.id ?? tid ?? items[0].id;
 
   return (
     <div style={{
       display: 'flex', gap: 6, padding: '8px 16px 0', overflowX: 'auto',
+      // The same flexbox trap that squashed the court cards in November. The
+      // home screen below claims height: 100% of the pane, and overflow-x on
+      // this row resets its automatic minimum height to zero — so the browser
+      // shrank the switcher to a sliver and painted the home screen over it.
+      // Liza saw two tournaments switch, then lose the way back (2026-12-02).
+      flexShrink: 0,
     }}>
       {items.map((t) => {
         const on = t.id === activeId;

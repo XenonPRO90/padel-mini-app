@@ -46,7 +46,11 @@ export function HomeScreen({ onOpenLiveRound, onCreateTournament, onTournamentFi
   const totalRounds = t.total_rounds ?? Math.max(t.current_round, 7);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    // flex, not height: 100%. With the tournament switcher above it, "100%"
+    // meant the whole pane PLUS the switcher's 41px, so the bottom of the
+    // screen — the "end tournament" button — slid under the tab bar. As a flex
+    // child it takes what is left instead.
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div style={{ flex: 1, padding: '4px 16px 16px', overflowY: 'auto' }}>
         <JoinBanner />
         <EHero title={t.name.toUpperCase()} compact />
