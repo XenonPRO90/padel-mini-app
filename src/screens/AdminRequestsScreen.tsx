@@ -3,7 +3,7 @@ import { ELabel, EGoldFrame } from '../lib/elegant';
 import { LevelBadge } from '../components/Badges';
 import { Avatar } from './PlayersScreen';
 import { useJoinRequests, useReviewJoinRequest } from '../api/joinRequests';
-import { useLevelSuggestions, useSetLevel, type LevelSuggestion } from '../api/levels';
+import { useLevelSuggestions, useSetLevel, useKeepLevel, type LevelSuggestion } from '../api/levels';
 import { useT } from '../lib/i18n';
 
 interface Props {
@@ -113,19 +113,32 @@ export function AdminRequestsScreen({ onBack }: Props) {
   );
 }
 
+// Rough ladder order, only to tell whether a calibration check points up or down.
+const LEVEL_ORDER = ['D', 'C-', 'C- strong', 'C-strong', 'C', 'C strong', 'Cstrong', 'C+', 'B-', 'B', 'B+', 'A', 'A+'];
+
 function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
   const t = useT();
   const setLevel = useSetLevel();
-  const down = s.kind === 'demote';
+  const keep = useKeepLevel();
+  const cal = s.kind === 'calibrate';
+  const down = s.kind === 'demote'
+    || (cal && LEVEL_ORDER.indexOf(s.suggested) < LEVEL_ORDER.indexOf(s.level));
   const accent = down ? T.burgundy : T.emerald;
-  const label = s.kind === 'assign' ? t('admin.sugAssign') : s.kind === 'promote' ? t('admin.sugUp') : t('admin.sugDown');
+  const label = s.kind === 'assign' ? t('admin.sugAssign') : (cal ? (down ? t('admin.sugDown') : t('admin.sugUp'))
+    : s.kind === 'promote' ? t('admin.sugUp') : t('admin.sugDown'));
   const sub = s.kind === 'assign'
     ? t('admin.sugCalibrated', { g: s.games })
+    : cal ? t('admin.sugAfterCal')
     : t('club.playsAs', { lvl: s.elo_level });
+  const busy = setLevel.isPending || keep.isPending;
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px',
-      borderBottom: last ? 'none' : `1px solid ${T.paperEdge}`, opacity: setLevel.isPending ? 0.6 : 1,
+      // Two buttons do not fit beside a name on a phone: the caption ran under
+      // them and names were cut to "Denis Stol…". A calibration check wraps its
+      // buttons onto a line of their own instead.
+      flexWrap: cal ? 'wrap' : 'nowrap',
+      borderBottom: last ? 'none' : `1px solid ${T.paperEdge}`, opacity: busy ? 0.6 : 1,
     }}>
       <Avatar name={s.name} size={36} photoUrl={s.photo_url} />
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -142,7 +155,21 @@ function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
           </span>
         </div>
       </div>
-      <button disabled={setLevel.isPending}
+      {/* After calibration the admin may well disagree — a check with no way
+          to say "keep" would sit in the queue forever. */}
+      <div style={cal
+        ? { width: '100%', display: 'flex', justifyContent: 'flex-end', gap: 8, paddingLeft: 46 }
+        : { display: 'contents' }}>
+      {cal && (
+        <button disabled={busy}
+          onClick={() => keep.mutate(s.player_id, { onError: (e) => alert((e as Error).message) })}
+          style={{
+            background: 'transparent', border: `1px solid ${T.paperEdge}`, borderRadius: 999,
+            color: T.muted, padding: '7px 11px', cursor: 'pointer', whiteSpace: 'nowrap',
+            fontFamily: T.fontDisplay, fontSize: 11, fontWeight: 600, letterSpacing: 0.3,
+          }}>{t('admin.sugKeep')}</button>
+      )}
+      <button disabled={busy}
         onClick={() => setLevel.mutate({ pid: s.player_id, level: s.suggested }, {
           onError: (e) => alert((e as Error).message),
         })}
@@ -151,6 +178,7 @@ function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
           color: T.cream, padding: '7px 12px', cursor: 'pointer', whiteSpace: 'nowrap',
           fontFamily: T.fontDisplay, fontSize: 11, fontWeight: 600, letterSpacing: 0.3,
         }}>{label} {s.suggested}</button>
+      </div>
     </div>
   );
 }

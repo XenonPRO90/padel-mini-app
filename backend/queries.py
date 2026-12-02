@@ -3216,6 +3216,39 @@ ELO_PROMOTE_BUFFER = 0.05  # ELO must sit this far INTO the next band before sug
                            # (hysteresis so a borderline player doesn't flap in/out on recompute)
 
 
+_CAL_LEVELS = ["D", "C-", "C- strong", "C", "C strong", "C+", "B-", "B", "B+", "A", "A+"]
+
+
+def calibration_target(level: str, elo: float):
+    """The level a calibrated rating points to, or None when it still points
+    at the player's own.
+
+    Measured against where each level STARTS, and by distance rather than by
+    band. Bands begin at a level's own value, so a newcomer who starts on 3.50
+    and loses a single match reads as the level below — 27 players looked
+    "mislabelled" that way, most of them within 0.02 of their own value. By
+    nearest start only six were, and half of those were the C+ players whose
+    4.00 anchors Liza chose to keep: C+ and C strong share that start, so a
+    C+ sitting near it is, correctly, not flagged.
+    """
+    if elo is None:
+        return None
+    dist = {lv: abs(elo - elo_start_value(lv)) for lv in _CAL_LEVELS}
+    best = min(dist.values())
+    nearest = [lv for lv, d in dist.items() if d - best < 1e-9]
+    if _normalize_level((level or "").strip()) in nearest:
+        return None
+    return min(nearest, key=lambda lv: abs(elo - elo_level_value(lv)))
+
+
+async def keep_calibrated_level(pid: int):
+    """The admin looked at the post-calibration check and kept the level."""
+    async with conn() as db:
+        await db.execute("UPDATE players SET calibration_reviewed=1 WHERE id=?", (pid,))
+        await db.commit()
+    return {"ok": True, "player_id": pid}
+
+
 async def get_level_suggestions():
     """Level changes to propose to the admin, derived from ELO. Excludes coach.
       - assign  : new player finished calibration (elo_games>=CAL) but level not
@@ -3225,6 +3258,7 @@ async def get_level_suggestions():
     async with conn() as db:
         cur = await db.execute(
             "SELECT id, name, level, photo_url, elo, elo_games, verified, elo_seed, "
+            "COALESCE(calibration_reviewed, 0) AS calibration_reviewed, "
             "(SELECT COUNT(*) FROM elo_history h WHERE h.player_id = players.id) AS rated_t "
             "FROM players WHERE elo IS NOT NULL AND rating_excluded=0")
         rows = await cur.fetchall()
@@ -3237,8 +3271,19 @@ async def get_level_suggestions():
                 "elo_level": implied, "games": r["elo_games"]}
         if not r["verified"]:
             if r["rated_t"] >= ELO_CAL_TOURNAMENTS:
-                out.append({**base, "kind": "assign", "suggested": implied})
+                # A player who joined through the bot has no confirmed level at
+                # all, so the check always shows — proposing the nearest level,
+                # which is often simply the one they already hold.
+                out.append({**base, "kind": "assign",
+                            "suggested": calibration_target(lvl, elo) or lvl})
             continue
+        # A player an admin added already holds a level, so the check shows
+        # only when the rating points somewhere else, and only once.
+        if r["rated_t"] >= ELO_CAL_TOURNAMENTS and not r["calibration_reviewed"]:
+            target = calibration_target(lvl, elo)
+            if target:
+                out.append({**base, "kind": "calibrate", "suggested": target})
+                continue
         # Band-based (Liza): promote once ELO reaches the NEXT level's threshold;
         # demote only when a player has clearly bottomed out — sitting at the floor
         # (a full step below their level) — so mild ELO drift doesn't nag the admin.
@@ -3261,7 +3306,7 @@ async def get_level_suggestions():
             out.append({**base, "kind": "promote", "suggested": implied})
         elif elo <= floor_val + 0.02 and not started_on_floor:
             out.append({**base, "kind": "demote", "suggested": implied})
-    rank = {"assign": 0, "promote": 1, "demote": 2}
+    rank = {"assign": 0, "calibrate": 0, "promote": 1, "demote": 2}
     out.sort(key=lambda x: (rank[x["kind"]], -abs(x["elo"] - elo_level_value(x["level"]))))
     return out
 
@@ -3291,6 +3336,10 @@ async def _apply_level(db, pid: int, level: str):
     B-sized anchor after ten games (Liza, 2026-09-09).
     """
     new_val = elo_start_value(level)
+    # Setting a level once calibration is over settles the post-calibration
+    # check. A level set before it does not — the check is the point.
+    if not await is_validating(db, pid):
+        await db.execute("UPDATE players SET calibration_reviewed=1 WHERE id=?", (pid,))
     if await is_validating(db, pid):
         await db.execute(
             "UPDATE players SET level=?, verified=1, elo_seed=? WHERE id=?",
@@ -3515,6 +3564,24 @@ async def ensure_schema():
                 "ALTER TABLE players ADD COLUMN show_username INTEGER NOT NULL DEFAULT 0")
         except Exception:
             pass  # already there
+        # The level check after the first three tournaments happens once. Until
+        # now only players who joined through the bot ever got it — anyone an
+        # admin added was marked verified on creation and passed calibration in
+        # silence (Maxim Moris, three tournaments, never surfaced — Liza,
+        # 2026-12-02). This records that the check was seen and settled.
+        try:
+            await db.execute(
+                "ALTER TABLE players ADD COLUMN calibration_reviewed INTEGER NOT NULL DEFAULT 0")
+            # Only on the run that adds the column: players long past
+            # calibration are covered by the ordinary promote/demote rules, and
+            # must not all arrive in Liza's queue on the morning this ships.
+            await db.execute(
+                """UPDATE players SET calibration_reviewed = 1
+                    WHERE (SELECT COUNT(*) FROM elo_history h
+                            WHERE h.player_id = players.id) > 5""")
+        except Exception:
+            pass  # already there
+
         # One row per (month, player) a recap went out to — makes the monthly
         # send idempotent across restarts and retries.
         await db.execute(

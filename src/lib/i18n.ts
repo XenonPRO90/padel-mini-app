@@ -294,6 +294,8 @@ export const STR = {
   'admin.sugUp': { ru: 'Повысить', en: 'Promote' },
   'admin.sugDown': { ru: 'Понизить', en: 'Demote' },
   'admin.sugCalibrated': { ru: 'новичок · калибровка пройдена ({g} игр)', en: 'new · calibrated ({g} games)' },
+  'admin.sugAfterCal': { ru: 'после 3 турниров', en: 'after 3 tournaments' },
+  'admin.sugKeep': { ru: 'Оставить', en: 'Keep' },
   'form.levelCalib': { ru: 'Уровень определится автоматически после первых игр', en: 'Your level is set automatically after your first games' },
   'profile.calibrating': { ru: 'калибровка', en: 'calibrating' },
 
