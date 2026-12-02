@@ -354,6 +354,12 @@ class SetLevelBody(BaseModel):
     level: str
 
 
+@app.post("/api/players/{pid}/calibration-keep")
+async def calibration_keep(pid: int, _admin=Depends(get_full_admin)):
+    """The admin saw the post-calibration check and kept the level as it is."""
+    return await q.keep_calibrated_level(pid)
+
+
 @app.post("/api/players/{pid}/level")
 async def set_level(pid: int, body: SetLevelBody, _admin=Depends(get_full_admin)):
     """Admin confirms a level (from a suggestion): sets level + verified, recomputes ELO."""

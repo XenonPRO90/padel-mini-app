@@ -9,7 +9,7 @@ export interface LevelSuggestion {
   elo: number;
   elo_level: string;
   games: number;
-  kind: 'assign' | 'promote' | 'demote';
+  kind: 'assign' | 'calibrate' | 'promote' | 'demote';
   suggested: string;
 }
 
@@ -32,5 +32,15 @@ export function useSetLevel() {
       qc.invalidateQueries({ queryKey: ['profile'] });
       qc.invalidateQueries({ queryKey: ['players'] });
     },
+  });
+}
+
+/** Keep the level after the post-calibration check — it will not be asked again. */
+export function useKeepLevel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pid: number) =>
+      api(`/api/players/${pid}/calibration-keep`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['level-suggestions'] }),
   });
 }
