@@ -18,6 +18,10 @@ const orderLabel = (v: 'keep' | 'random' | 'smart') => ORDER_LABEL[v];
 
 interface Props {
   onClose: () => void;
+  /** The new tournament's id, so the app can switch to it — otherwise an
+   *  admin who had pinned the first one creates the second and lands back on
+   *  the first, with no sign the new one exists. */
+  onCreated?: (tid: number) => void;
 }
 
 type Mode = 'rotating' | 'fixed' | 'americano' | 'groups8';
@@ -36,7 +40,7 @@ interface State {
 }
 
 
-export function WizardScreen({ onClose }: Props) {
+export function WizardScreen({ onClose, onCreated }: Props) {
   const today = new Date();
   const dd = String(today.getDate()).padStart(2, '0');
   const mm = String(today.getMonth() + 1).padStart(2, '0');
@@ -92,7 +96,9 @@ export function WizardScreen({ onClose }: Props) {
         const v = (val ?? '').trim();
         if (v) labels[Number(k)] = v;
       }
-      await create.mutateAsync({ ...s, court_points: cp, court_labels: labels });
+      const res = await create.mutateAsync({ ...s, court_points: cp, court_labels: labels }) as
+        { tournament_id?: number } | undefined;
+      if (res?.tournament_id) onCreated?.(res.tournament_id);
       onClose();
     } catch (e) {
       alert((e as Error).message);

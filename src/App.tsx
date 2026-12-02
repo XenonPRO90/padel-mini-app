@@ -201,7 +201,7 @@ export default function App() {
             />
           )}
           {top.name === 'wizard' && (
-            <WizardScreen onClose={pop} />
+            <WizardScreen onClose={pop} onCreated={setActiveTid} />
           )}
           {top.name === 'casualCreate' && (
             <CasualCreateScreen onBack={pop} />
@@ -246,7 +246,7 @@ export default function App() {
             <CelebrationScreen tid={top.tid} onClose={pop} />
           )}
           {top.name === 'schedulePoster' && (
-            <SchedulePosterScreen onClose={pop} />
+            <SchedulePosterScreen onClose={pop} tid={activeTid} />
           )}
         </div>
         {/* The sponsor runs across the whole app, not just its own page: a

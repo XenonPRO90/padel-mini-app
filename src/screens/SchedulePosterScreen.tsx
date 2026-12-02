@@ -1,12 +1,12 @@
+import { useActiveTournament } from '../api/activeTournament';
 import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/client';
 import { T } from '../lib/tokens';
 import { MainCTA, SecondaryCTA } from '../components/MainCTA';
-import { courtDisplay, groups8CourtTag, type ActiveTournamentResponse, type Match, type MatchPlayer } from '../lib/types';
+import { courtDisplay, groups8CourtTag, type Match, type MatchPlayer } from '../lib/types';
 
 interface Props {
   onClose: () => void;
+  tid?: number | null;
 }
 
 // Same poster palette as FinishedCelebration
@@ -27,11 +27,10 @@ const P = {
   serif: '"New York", "Cormorant Garamond", Georgia, "Times New Roman", serif',
 };
 
-export function SchedulePosterScreen({ onClose }: Props) {
-  const { data, isLoading } = useQuery<ActiveTournamentResponse>({
-    queryKey: ['active-tournament'],
-    queryFn: () => api('/api/tournaments/active'),
-  });
+export function SchedulePosterScreen({ onClose, tid }: Props) {
+  // The poster is for the tournament on screen, not simply the newest one — on
+  // a two-tournament evening those are not the same thing.
+  const { data, isLoading } = useActiveTournament(tid);
 
   const posterRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);

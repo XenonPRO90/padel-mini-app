@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useActiveTournament, useActiveTournaments } from '../api/activeTournament';
 import { useMe } from '../api/me';
 import { T } from '../lib/tokens';
@@ -13,7 +14,7 @@ import { T } from '../lib/tokens';
  */
 export function TournamentSwitcher({ tid, onPick, onCreate }: {
   tid: number | null;
-  onPick: (tid: number) => void;
+  onPick: (tid: number | null) => void;
   onCreate?: () => void;
 }) {
   const { data } = useActiveTournaments();
@@ -21,6 +22,26 @@ export function TournamentSwitcher({ tid, onPick, onCreate }: {
   const { data: me } = useMe();
   const items = data?.items ?? [];
   const isAdmin = !!me?.is_admin;
+
+  // A pinned tournament that has since finished must let go. Otherwise the
+  // home screen asks for a tournament that is no longer active, gets nothing
+  // back, and announces there is no tournament — while the other one is still
+  // being played on the next courts.
+  useEffect(() => {
+    if (tid != null && data && !items.some((t) => t.id === tid)) onPick(null);
+  }, [tid, data, items, onPick]);
+
+  // "Let the server choose" may only ever be a first move, never a standing
+  // state. Left unpinned, the screen re-asks for the newest tournament on every
+  // refetch — and every recorded score triggers one. Liza would enter a score
+  // in tournament 1 and be dropped into tournament 2. So the first resolved
+  // answer is pinned and held. Only an id the list actually contains is
+  // pinned: a cached answer naming a tournament that has since finished would
+  // otherwise fight the release above.
+  const resolved = current?.tournament?.id;
+  useEffect(() => {
+    if (tid == null && resolved != null && items.some((t) => t.id === resolved)) onPick(resolved);
+  }, [tid, resolved, items, onPick]);
 
   // With nothing running, the empty home screen already offers the big call to
   // action — this row would only repeat it.
