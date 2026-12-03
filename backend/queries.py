@@ -3057,6 +3057,16 @@ ELO_WIN_CAP = 0.0255
 # level. One row per (player, tournament) lands in elo_history, so that table
 # is the count.
 ELO_CAL_TOURNAMENTS = 3
+# Whoever wins a tournament never leaves the evening with less than this.
+# Rating measures play against expectation, not placement, so a strong pair
+# could win on points and still lose rating — Roman won 03.12 and dropped
+# 0.006, one 2:4 loss to a pair half a level weaker outweighing five narrow
+# wins. It happened on 9 of 186 winning evenings. A podium bonus was modelled
+# and rejected: paid on every podium, it went to the same strong players week
+# after week, widened the gap between the leader and the middle of the club
+# from 1.65 to as much as 1.89, and still left winners in the red. This floor
+# touches only the evenings that need it (Roman, 2026-12-03).
+ELO_WINNER_FLOOR = 0.01
 
 
 def elo_level_value(level: str) -> float:
@@ -3137,6 +3147,20 @@ async def recompute_club_elo(db):
     rows = await cur.fetchall()
 
     hist = []           # (pid, tid, elo_before_tournament, elo_after, games_after)
+    # Winners of each tournament: everyone tied on the best (points, wins),
+    # the same dense ranking the app shows — both partners in a pair format.
+    cur = await db.execute("SELECT tournament_id, player_id, points, wins FROM scores")
+    srows = await cur.fetchall()
+    best = {}
+    for r in srows:
+        key = (r["points"] or 0, r["wins"] or 0)
+        if key > best.get(r["tournament_id"], (-1, -1)):
+            best[r["tournament_id"]] = key
+    winners = {}
+    for r in srows:
+        if (r["points"] or 0, r["wins"] or 0) == best.get(r["tournament_id"]):
+            winners.setdefault(r["tournament_id"], set()).add(r["player_id"])
+
     cur_tid = {}        # pid -> tournament currently accumulating
     start_elo = {}      # pid -> elo at the start of that tournament
 
@@ -3147,7 +3171,20 @@ async def recompute_club_elo(db):
             cur_tid[pid] = tid
             start_elo[pid] = elo[pid]
 
+    def settle(tid):
+        # Tournaments are processed one after another, so when the next one
+        # begins this one is complete and its winners are known.
+        for pid in winners.get(tid, ()):
+            if pid in excluded or cur_tid.get(pid) != tid:
+                continue
+            if elo[pid] - start_elo[pid] < ELO_WINNER_FLOOR:
+                elo[pid] = start_elo[pid] + ELO_WINNER_FLOOR
+
+    prev_tid = None
     for m in rows:
+        if prev_tid is not None and m["tid"] != prev_tid:
+            settle(prev_tid)
+        prev_tid = m["tid"]
         ids = [m["p1"], m["p2"], m["p3"], m["p4"]]
         # A match with a coach on court used to be thrown away whole, which
         # also erased it for the other three players. For the top of the club
@@ -3187,6 +3224,8 @@ async def recompute_club_elo(db):
             if pid in excluded: continue
             elo[pid] = max(elo[pid] - d, flr[pid]); games[pid] += 1
 
+    if prev_tid is not None:
+        settle(prev_tid)
     for pid in cur_tid:
         hist.append((pid, cur_tid[pid], start_elo[pid], elo[pid], games[pid]))
 
