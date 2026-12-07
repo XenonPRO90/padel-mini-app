@@ -3365,7 +3365,8 @@ async def is_validating(db, pid: int) -> bool:
 
 async def _apply_level(db, pid: int, level: str):
     """Set a level, moving the frozen ELO start-seed with it while the player
-    is still validating — or whenever the new level is BELOW the seed.
+    is still validating, at the verdict that closes calibration, or whenever
+    the new level is BELOW the seed.
 
     The seed normally stays put so that re-labelling someone doesn't inflate a
     rating they earned. But before validation there is nothing earned to
@@ -3375,19 +3376,26 @@ async def _apply_level(db, pid: int, level: str):
     B-sized anchor after ten games (Liza, 2026-09-09).
     """
     new_val = elo_start_value(level)
-    # Setting a level once calibration is over settles the post-calibration
-    # check. A level set before it does not — the check is the point.
-    if not await is_validating(db, pid):
-        await db.execute("UPDATE players SET calibration_reviewed=1 WHERE id=?", (pid,))
-    if await is_validating(db, pid):
-        await db.execute(
-            "UPDATE players SET level=?, verified=1, elo_seed=? WHERE id=?",
-            (level, new_val, pid))
-        return
-
-    cur = await db.execute("SELECT elo_seed FROM players WHERE id=?", (pid,))
+    validating = await is_validating(db, pid)
+    cur = await db.execute(
+        "SELECT elo_seed, COALESCE(calibration_reviewed, 0) FROM players WHERE id=?", (pid,))
     row = await cur.fetchone()
     seed = row[0] if row is not None else None
+    reviewed = bool(row[1]) if row is not None else True
+
+    # The level settled at the end of calibration is where the player STARTS,
+    # in either direction — the same thing the anchor does all through the
+    # validation it closes. Only the downward half used to hold: Denis
+    # Stolyarov was promoted to C strong by the post-calibration check, kept
+    # his 3.50 anchor, and his profile showed a C strong player "0.20 short of
+    # C strong". Liza: a C strong player starts from 4.00 (2026-12-07).
+    # Setting a level before calibration ends does not settle the check —
+    # the check is the point; one set after it does.
+    if validating or not reviewed:
+        await db.execute(
+            "UPDATE players SET level=?, verified=1, elo_seed=?, calibration_reviewed=? WHERE id=?",
+            (level, new_val, 0 if validating else 1, pid))
+        return
     if seed is not None and new_val < seed:
         # A DEMOTION has to reach the numbers. Leaving the anchor above the new
         # level keeps the old, inflated rating alive: the player is relabelled
