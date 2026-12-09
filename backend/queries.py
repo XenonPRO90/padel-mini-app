@@ -1657,6 +1657,34 @@ async def swap_round_players(a_match_id: int, a_slot: int, b_match_id: int, b_sl
                 f"UPDATE matches SET {col_b}=? WHERE id=?", (player_a, b_match_id)
             )
 
+            # In a fixed-pair format the pairs live in the roster — partners on
+            # adjacent positions — and every later round is rebuilt from there.
+            # A swap used to change only this round's matches, so a pair fixed
+            # by hand held for one round and then fell apart: on 09.12 the
+            # admins rearranged round 1 with 21 swaps, it was played correctly,
+            # and round 2 came back with the pairs as originally mis-picked in
+            # the wizard. The two players now trade roster places as well. Only
+            # for the round being played — re-editing a past round must not
+            # rewrite who partners whom from here on.
+            cur = await db.execute(
+                "SELECT t.mode, t.current_round, r.round_num FROM rounds r "
+                "JOIN tournaments t ON t.id = r.tournament_id WHERE r.id=?",
+                (ma["round_id"],))
+            info = await cur.fetchone()
+            if info and info["mode"] in _PAIR_MODES and info["round_num"] == info["current_round"]:
+                cur = await db.execute(
+                    "SELECT player_id, position, current_court FROM tournament_players "
+                    "WHERE tournament_id=? AND player_id IN (?, ?)",
+                    (tid, player_a, player_b))
+                place = {r["player_id"]: (r["position"], r["current_court"])
+                         for r in await cur.fetchall()}
+                if player_a in place and player_b in place:
+                    for me, other in ((player_a, player_b), (player_b, player_a)):
+                        await db.execute(
+                            "UPDATE tournament_players SET position=?, current_court=? "
+                            "WHERE tournament_id=? AND player_id=?",
+                            (place[other][0], place[other][1], tid, me))
+
             await _recompute_scores(db, tid)
             await _recompute_pair_history(db, tid)
             await db.commit()
