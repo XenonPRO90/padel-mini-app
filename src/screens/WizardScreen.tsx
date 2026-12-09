@@ -40,6 +40,25 @@ interface State {
 }
 
 
+/** Fixed-pairs tournaments carry a FIX mark in the name so the organiser can
+ *  tell at a glance that pairs must stay together ("PADEL MASTERS FIX · 09.12").
+ *  Added when the mode is switched to fixed, taken off when switched away. */
+const FIX_RE = /\s+FIX\b/i;
+export function withFixMark(name: string, fixed: boolean): string {
+  const has = FIX_RE.test(name);
+  if (fixed && !has) {
+    const brand = name.toUpperCase().indexOf(BRAND_NAME);
+    if (brand >= 0) {
+      const at = brand + BRAND_NAME.length;
+      return `${name.slice(0, at)} FIX${name.slice(at)}`;
+    }
+    return `${name.trim()} FIX`;
+  }
+  if (!fixed && has) return name.replace(FIX_RE, '');
+  return name;
+}
+
+
 export function WizardScreen({ onClose, onCreated }: Props) {
   const today = new Date();
   const dd = String(today.getDate()).padStart(2, '0');
@@ -117,7 +136,9 @@ export function WizardScreen({ onClose, onCreated }: Props) {
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 18px 16px' }}>
         {step === 1 && <StepName value={s.name} onChange={(v) => update('name', v)} />}
         {step === 2 && <StepCourts value={s.num_courts} onChange={(v) => update('num_courts', v)} />}
-        {step === 3 && <StepMode value={s.mode} onChange={(v) => update('mode', v)} />}
+        {step === 3 && <StepMode value={s.mode} onChange={(v) => setS((prev) => ({
+          ...prev, mode: v, name: withFixMark(prev.name, v === 'fixed'),
+        }))} />}
         {step === 4 && <StepOrder value={s.initial_order} onChange={(v) => update('initial_order', v)} />}
         {step === 5 && <StepNum
           title="Initial points per win"
