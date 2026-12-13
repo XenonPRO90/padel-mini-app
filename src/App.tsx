@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TabBar } from './components/TabBar';
 import { TournamentSwitcher } from './components/TournamentSwitcher';
 import { FCE, FCE_ART } from './lib/fceBrand';
-import { FceMark } from './components/FceBadge';
 import { HomeScreen } from './screens/HomeScreen';
 import { PlayersScreen } from './screens/PlayersScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
@@ -262,7 +261,9 @@ export default function App() {
             border: 'none', borderTop: `1px solid ${FCE.line}`,
             padding: '9px 14px', cursor: 'pointer', textAlign: 'left', fontFamily: FCE.font,
           }}>
-            <FceMark size={26} />
+            <img src={FCE_ART.iphoneTight} alt="" aria-hidden style={{
+              width: 30, height: 42, objectFit: 'cover', borderRadius: 6, flexShrink: 0,
+            }} />
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: FCE.navy }}>
                 Кубок FCE

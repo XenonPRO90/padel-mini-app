@@ -37,4 +37,9 @@ export const FCE_ART = {
   shieldWallet: '/fce/shield-wallet.webp',
   thumbs: '/fce/thumbs.webp',
   kyc: '/fce/kyc.webp',
+  // prize renders made for the cup in FCE's glass style (Figma AI, 2026-12-13);
+  // sources in assets/fce-renders
+  iphone: '/fce/iphone.webp',
+  kit: '/fce/kit.webp',
+  iphoneTight: '/fce/iphone-tight.webp',
 } as const;

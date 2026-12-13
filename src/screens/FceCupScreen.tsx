@@ -181,11 +181,15 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
         <div>
           <SectionHead title="Что можно выиграть" />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <PrizeTile art={FCE_ART.iphone} head="3 × iPhone 18 Pro" sub="места 1–3" />
+              <PrizeTile art={FCE_ART.kit} head="Форма FCE" sub="места 4–10" />
+            </div>
             <Prize art={FCE_ART.thumbs} n="01" head="Бесплатная игра за победу">
               Занял 1-е место на турнире — следующую игру оплачивает FCE. В парных
               форматах награду получают оба партнёра.
             </Prize>
-            <Prize art={FCE_ART.coins} n="02" head="3 × iPhone 18 Pro за прорыв квартала">
+            <Prize art={FCE_ART.logoGlass} n="02" head="3 × iPhone 18 Pro за прорыв квартала">
               Побеждает не сила, а рост: считается средний прирост рейтинга за турнир.
               Места 1–3 — iPhone, места 4–10 — фирменная форма FCE.
             </Prize>
@@ -206,6 +210,20 @@ function SectionHead({ title }: { title: string }) {
   return (
     <div style={{ marginBottom: 12, padding: '0 4px' }}>
       <div style={S.eyebrow}>{title}</div>
+    </div>
+  );
+}
+
+function PrizeTile({ art, head, sub }: { art: string; head: string; sub: string }) {
+  return (
+    <div style={{ ...FCE.card, flex: 1, minWidth: 0, padding: '8px 8px 14px', textAlign: 'center' }}>
+      <img src={art} alt="" aria-hidden style={{
+        width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: 12, display: 'block',
+      }} />
+      <div style={{ ...S.h3, fontSize: 14.5, marginTop: 8 }}>{head}</div>
+      <div style={{ fontFamily: FCE.font, fontSize: 12, fontWeight: 600, color: FCE.blue, marginTop: 2 }}>
+        {sub}
+      </div>
     </div>
   );
 }
