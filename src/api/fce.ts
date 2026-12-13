@@ -177,9 +177,10 @@ export function useBackfillVouchers() {
   });
 }
 
-/** The cup's current quarter — 15 Dec 2026 to 15 Mar 2027 (Roman, 2026-12-13).
+/** The cup's current quarter — 1 Jan to 31 Mar 2027; the launch moved from
+ *  15 Dec (Roman, 2026-12-13).
  *  The admin's snapshot button opens exactly this one. */
 export const FCE_QUARTER = {
-  code: '2026-12', start_date: '2026-12-15', end_date: '2027-03-15',
-  label: 'с 15 декабря по 15 марта',
+  code: '2027-01', start_date: '2027-01-01', end_date: '2027-03-31',
+  label: 'с 1 января по 31 марта',
 } as const;
