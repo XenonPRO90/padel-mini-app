@@ -88,6 +88,8 @@ export function PlayerHome({ onOpenProfile, onOpenClub, onOpenLiveRound, onOrgan
         <Shortcut label={tx('home.clubRating')} sub={tx('home.clubRatingSub')} onClick={onOpenClub} />
       </div>
 
+
+
       {onOrganizeCasual && (
         <button onClick={onOrganizeCasual} style={{
           width: '100%', marginTop: 12, padding: '13px', borderRadius: 14, cursor: 'pointer',

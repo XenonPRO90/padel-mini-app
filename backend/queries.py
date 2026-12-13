@@ -200,6 +200,8 @@ async def get_pair_leaderboard(tid: int):
         unranked_filter = "AND s.player_id IS NOT NULL" if finished else ""
         cur = await db.execute(
             f"""SELECT
+               tp1.player_id AS pid_a,
+               tp2.player_id AS pid_b,
                p1.name AS name_a,
                p2.name AS name_b,
                COALESCE(s.points, 0) AS points,
@@ -394,7 +396,9 @@ async def get_player(pid: int):
         cur = await db.execute(
             "SELECT id, name, level, side, telegram_id, username, photo_url, racket, "
             "elo, verified, linkedin, company, position, about, instagram, "
-            "COALESCE(show_username, 0) AS show_username FROM players WHERE id=?",
+            "COALESCE(show_username, 0) AS show_username, "
+            "COALESCE(fce_verified, 0) AS fce_verified, fce_email "
+            "FROM players WHERE id=?",
             (pid,),
         )
         return row_to_dict(await cur.fetchone())
@@ -405,7 +409,9 @@ async def get_player_by_tg(tg_id: int):
     async with conn() as db:
         cur = await db.execute(
             "SELECT id, name, level, side, telegram_id, username, photo_url, racket, "
-            "linkedin, company, position, about FROM players WHERE telegram_id=?",
+            "linkedin, company, position, about, "
+            "COALESCE(fce_verified, 0) AS fce_verified, fce_email "
+            "FROM players WHERE telegram_id=?",
             (tg_id,),
         )
         return row_to_dict(await cur.fetchone())
@@ -1018,6 +1024,7 @@ async def get_club_leaderboard(period: str = "all", by: str = "points"):
         if period == "month":
             cur = await db.execute(
                 """SELECT s.player_id AS pid, p.name, p.level, p.photo_url,
+                          COALESCE(p.fce_verified,0) AS fce_verified,
                           SUM(s.points) AS pts, SUM(s.wins) AS w, SUM(s.losses) AS l,
                           COUNT(DISTINCT s.tournament_id) AS tours
                    FROM scores s JOIN tournaments t ON t.id=s.tournament_id
@@ -1030,6 +1037,7 @@ async def get_club_leaderboard(period: str = "all", by: str = "points"):
         else:
             cur = await db.execute(
                 """SELECT s.player_id AS pid, p.name, p.level, p.photo_url,
+                          COALESCE(p.fce_verified,0) AS fce_verified,
                           SUM(s.points) AS pts, SUM(s.wins) AS w, SUM(s.losses) AS l,
                           COUNT(DISTINCT s.tournament_id) AS tours
                    FROM scores s JOIN players p ON p.id=s.player_id
@@ -1042,7 +1050,8 @@ async def get_club_leaderboard(period: str = "all", by: str = "points"):
         g = r["w"] + r["l"]
         out.append({
             "player_id": r["pid"], "name": r["name"], "level": r["level"],
-            "photo_url": r["photo_url"], "points": r["pts"], "wins": r["w"],
+            "photo_url": r["photo_url"], "fce_verified": bool(r["fce_verified"]),
+            "points": r["pts"], "wins": r["w"],
             "losses": r["l"], "games": g, "tournaments": r["tours"],
             "win_rate": round(r["w"] / g, 3) if g else 0.0,
         })
@@ -1060,7 +1069,7 @@ async def get_elo_leaderboard():
     async with conn() as db:
         cur = await db.execute(
             """SELECT p.id AS pid, p.name, p.level, p.photo_url, p.elo, p.verified,
-                      p.elo_games,
+                      p.elo_games, COALESCE(p.fce_verified, 0) AS fce_verified,
                       (SELECT COUNT(*) FROM elo_history h WHERE h.player_id = p.id) AS rated_t,
                       COALESCE(SUM(s.wins), 0) AS w, COALESCE(SUM(s.losses), 0) AS l
                FROM players p LEFT JOIN scores s ON s.player_id = p.id
@@ -1073,6 +1082,7 @@ async def get_elo_leaderboard():
         out.append({
             "player_id": r["pid"], "name": r["name"], "level": r["level"],
             "photo_url": r["photo_url"], "elo": round(r["elo"], 2),
+            "fce_verified": bool(r["fce_verified"]),
             "elo_level": elo_to_level(r["elo"]), "verified": bool(r["verified"]),
             "elo_games": r["elo_games"], "tournaments": r["rated_t"],
             "validating": r["rated_t"] < ELO_CAL_TOURNAMENTS,
@@ -2107,6 +2117,13 @@ async def finish_tournament(tid: int):
             (tid,),
         )
         await db.commit()
+    # Win & Get Free Game: the sponsor pays the winners' next game, so the
+    # voucher is minted the moment the result is final rather than later by
+    # hand. Issuing is idempotent, so finishing twice costs nothing.
+    try:
+        await fce_issue_vouchers(tid)
+    except Exception:
+        pass  # a sponsor perk must never block closing a tournament
     return {"ok": True}
 
 
@@ -2778,6 +2795,7 @@ async def _ranked_standings(t: dict) -> list[dict]:
         formatted = [
             {
                 "name": f"{r['name_a']} & {r['name_b']}",
+                "player_ids": [r["pid_a"], r["pid_b"]],
                 "points": r["points"], "wins": r["wins"], "losses": r["losses"],
             }
             for r in rows
@@ -2787,6 +2805,7 @@ async def _ranked_standings(t: dict) -> list[dict]:
         formatted = [
             {
                 "name": r["name"],
+                "player_ids": [r["player_id"]],
                 "points": r["points"], "wins": r["wins"], "losses": r["losses"],
             }
             for r in rows
@@ -3657,6 +3676,78 @@ async def ensure_schema():
         except Exception:
             pass  # already there
 
+        # ─── FCE Activity (sponsor programme, Dec 2026 — Feb 2027) ───
+        # A player self-declares the address they registered with on fce.global;
+        # the daily export from FCE is matched against it. We deliberately do
+        # NOT collect legal names: 49 of 187 linked players have no surname in
+        # the app at all and 22 more have it cut to one letter, so name matching
+        # would fail for a third of the club (Roman, 2026-11-25).
+        for col, ddl in (
+                ("fce_email",       "ALTER TABLE players ADD COLUMN fce_email TEXT"),
+                ("fce_verified",    "ALTER TABLE players ADD COLUMN fce_verified "
+                                    "INTEGER NOT NULL DEFAULT 0"),
+                ("fce_verified_at", "ALTER TABLE players ADD COLUMN fce_verified_at TEXT")):
+            try:
+                await db.execute(ddl)
+            except Exception:
+                pass  # already there
+        # Every row of every export we were given, kept verbatim. It makes a
+        # re-import idempotent, and it is the audit trail for why a prize went
+        # to a particular person — FCE compliance will ask.
+        await db.execute(
+            """CREATE TABLE IF NOT EXISTS fce_import_rows (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   raw TEXT NOT NULL,
+                   email TEXT,
+                   name TEXT,
+                   fingerprint TEXT NOT NULL UNIQUE,
+                   status TEXT NOT NULL DEFAULT 'pending',
+                   player_id INTEGER,
+                   decided_by INTEGER,
+                   imported_at TEXT NOT NULL DEFAULT (datetime('now')),
+                   decided_at TEXT)""")
+        await db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fce_rows_status ON fce_import_rows(status)")
+
+        # Win & Get Free Game. A voucher is issued the moment a tournament is
+        # finished, to everyone who shares first place — in pair formats that is
+        # both partners. It is issued even to a player who has not registered
+        # with FCE yet, and simply cannot be spent until they do, so nobody
+        # loses a prize for being slow with the paperwork (Roman, 2026-11-25).
+        # UNIQUE keeps a re-finished tournament from minting a second one.
+        await db.execute(
+            """CREATE TABLE IF NOT EXISTS fce_vouchers (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   player_id INTEGER NOT NULL,
+                   tournament_id INTEGER,
+                   issued_at TEXT NOT NULL DEFAULT (datetime('now')),
+                   expires_at TEXT NOT NULL,
+                   redeemed_at TEXT,
+                   redeemed_by INTEGER,
+                   note TEXT)""")
+        await db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_fce_voucher_once "
+            "ON fce_vouchers(player_id, tournament_id)")
+
+        # The quarter the cup runs over, and every player's rating at the moment
+        # it opened. The baseline is frozen deliberately: ELO is recomputed from
+        # the whole match history, so touching the engine mid-quarter would
+        # rewrite the starting point and could hand the iPhone to someone else
+        # after the fact (Roman, 2026-11-25).
+        await db.execute(
+            """CREATE TABLE IF NOT EXISTS fce_quarters (
+                   code TEXT PRIMARY KEY,
+                   start_date TEXT NOT NULL,
+                   end_date TEXT NOT NULL,
+                   taken_at TEXT NOT NULL DEFAULT (datetime('now')))""")
+        await db.execute(
+            """CREATE TABLE IF NOT EXISTS fce_snapshots (
+                   code TEXT NOT NULL,
+                   player_id INTEGER NOT NULL,
+                   elo REAL NOT NULL,
+                   tournaments_before INTEGER NOT NULL,
+                   PRIMARY KEY (code, player_id))""")
+
         # One row per (month, player) a recap went out to — makes the monthly
         # send idempotent across restarts and retries.
         await db.execute(
@@ -3867,3 +3958,511 @@ async def mark_recap_sent(month: str, player_id: int):
         await db.execute("INSERT OR IGNORE INTO recap_sent(month, player_id) VALUES(?,?)",
                          (month, player_id))
         await db.commit()
+
+
+# ─── FCE Activity: verification by e-mail ────────────────────────────────
+# The sponsor sends a daily export of everyone who finished KYC. A player
+# tells us, inside the app, which address they used; matching is then exact.
+# Anything the export carries that we could not match lands in a queue an
+# admin resolves by hand — that is the fallback, not the main path.
+import re as _re
+import hashlib as _hashlib
+from difflib import SequenceMatcher as _SeqMatcher
+
+_FCE_HEADER_WORDS = {"email", "e", "mail", "name", "full", "first", "last",
+                     "fio", "pochta", "imia", "imya", "date", "status", "kyc",
+                     "user", "id", "registered", "verified"}
+_FCE_EMAIL_RE = _re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_CYR2LAT = {
+    "а":"a","б":"b","в":"v","г":"g","д":"d","е":"e","ё":"e","ж":"zh","з":"z",
+    "и":"i","й":"i","к":"k","л":"l","м":"m","н":"n","о":"o","п":"p","р":"r",
+    "с":"s","т":"t","у":"u","ф":"f","х":"h","ц":"c","ч":"ch","ш":"sh","щ":"sch",
+    "ъ":"","ы":"y","ь":"","э":"e","ю":"yu","я":"ya"}
+
+
+def fce_norm_email(value: str | None) -> str:
+    return (value or "").strip().lower()
+
+
+def _fce_norm_name(value: str | None) -> str:
+    """Lowercase, transliterate, drop everything that is not a letter or space.
+    Emoji in a display name are common here ('Алексей🤵‍♂️')."""
+    out = []
+    for ch in (value or "").lower():
+        if ch in _CYR2LAT:
+            out.append(_CYR2LAT[ch])
+        elif ch.isalpha() or ch.isspace():
+            out.append(ch)
+        else:
+            out.append(" ")
+    return " ".join("".join(out).split())
+
+
+def fce_parse_export(text: str) -> list[dict]:
+    """Pull (email, name) out of whatever the sponsor pasted: CSV, TSV, or a
+    list copied out of a chat. One row per line; a line with no e-mail and no
+    letters is skipped."""
+    rows = []
+    for line in (text or "").splitlines():
+        line = line.strip().strip(",;")
+        if not line:
+            continue
+        m = _FCE_EMAIL_RE.search(line)
+        email = fce_norm_email(m.group(0)) if m else None
+        rest = (line[:m.start()] + " " + line[m.end():]) if m else line
+        name = " ".join(_re.split(r"[,;\t|]+", rest)).strip()
+        name = " ".join(name.split())
+        if not email and not _fce_norm_name(name):
+            continue
+        # a header line ("email,name") has no e-mail in it and only ever uses
+        # these words, so it is safe to drop
+        if not email and all(tok in _FCE_HEADER_WORDS
+                             for tok in _fce_norm_name(name).split()):
+            continue
+        rows.append({"raw": line, "email": email, "name": name or None})
+    return rows
+
+
+def _fce_fingerprint(row: dict) -> str:
+    key = row["email"] or _fce_norm_name(row["name"]) or row["raw"]
+    return _hashlib.sha1(key.encode("utf-8")).hexdigest()
+
+
+def _fce_candidates(name: str | None, players: list) -> list[dict]:
+    """Best guesses for a row we could not match by e-mail, so the admin picks
+    instead of searching. Scored on name similarity, with a bonus when the
+    surname initial agrees — 'Igor D' and 'Igor W' are told apart only by it."""
+    target = _fce_norm_name(name)
+    if not target:
+        return []
+    t_tokens = target.split()
+    out = []
+    for p in players:
+        cand = _fce_norm_name(p["name"])
+        if not cand:
+            continue
+        c_tokens = cand.split()
+        score = _SeqMatcher(None, target, cand).ratio()
+        # The given name carries most of the signal, and a different one is
+        # strong evidence against: a shared surname alone once put "Ilya Petrov"
+        # above "Alexey P" for a row reading "ALEKSEY PETROV".
+        first = _SeqMatcher(None, t_tokens[0], c_tokens[0]).ratio()
+        score += 0.4 * first
+        if first < 0.5:
+            score -= 0.3
+        if set(t_tokens[1:]) & set(c_tokens[1:]):
+            score += 0.2
+        if (len(c_tokens) > 1 and len(t_tokens) > 1
+                and c_tokens[-1][:1] == t_tokens[-1][:1]):
+            score += 0.1
+        out.append({"id": p["id"], "name": p["name"], "level": p["level"],
+                    "score": round(min(score, 2.0), 3)})
+    out.sort(key=lambda x: -x["score"])
+    return [c for c in out if c["score"] >= 0.45][:5]
+
+
+async def set_own_fce_email(tg_id: int, email: str | None):
+    """The player declares the address they used on fce.global. Clearing it
+    also drops the badge: the claim it rested on is gone."""
+    email = fce_norm_email(email) or None
+    if email and not _FCE_EMAIL_RE.fullmatch(email):
+        raise ValueError("Это не похоже на адрес почты")
+    async with conn() as db:
+        cur = await db.execute("SELECT id FROM players WHERE telegram_id=?", (tg_id,))
+        row = await cur.fetchone()
+        if not row:
+            raise ValueError("Профиль не привязан к Telegram")
+        pid = row[0]
+        if email is None:
+            await db.execute(
+                "UPDATE players SET fce_email=NULL, fce_verified=0, "
+                "fce_verified_at=NULL WHERE id=?", (pid,))
+        else:
+            cur = await db.execute(
+                "SELECT id FROM players WHERE fce_email=? AND id<>?", (email, pid))
+            if await cur.fetchone():
+                raise ValueError("Эта почта уже указана другим игроком")
+            await db.execute("UPDATE players SET fce_email=? WHERE id=?", (email, pid))
+            # the address may already be sitting in an imported row
+            cur = await db.execute(
+                "SELECT id FROM fce_import_rows WHERE email=? AND status<>'rejected'",
+                (email,))
+            row = await cur.fetchone()
+            if row:
+                await db.execute(
+                    "UPDATE players SET fce_verified=1, "
+                    "fce_verified_at=datetime('now') WHERE id=?", (pid,))
+                await db.execute(
+                    "UPDATE fce_import_rows SET status='matched', player_id=?, "
+                    "decided_at=datetime('now') WHERE id=?", (pid, row[0]))
+        await db.commit()
+    return {"ok": True, "email": email}
+
+
+async def fce_import(text: str) -> dict:
+    """Take an export, store every row verbatim, and settle what can be settled
+    without a human: a row whose e-mail a player has already declared matches
+    itself. Re-importing the same export is a no-op."""
+    rows = fce_parse_export(text)
+    async with conn() as db:
+        cur = await db.execute(
+            "SELECT id, name, level, fce_email FROM players WHERE rating_excluded=0")
+        players = await cur.fetchall()
+        by_email = {fce_norm_email(p["fce_email"]): p for p in players if p["fce_email"]}
+
+        added = matched = already = 0
+        for r in rows:
+            fp = _fce_fingerprint(r)
+            cur = await db.execute(
+                "SELECT id, status FROM fce_import_rows WHERE fingerprint=?", (fp,))
+            if await cur.fetchone():
+                already += 1
+                continue
+            hit = by_email.get(r["email"]) if r["email"] else None
+            await db.execute(
+                "INSERT INTO fce_import_rows(raw, email, name, fingerprint, status, "
+                "player_id, decided_at) VALUES(?,?,?,?,?,?,"
+                "CASE WHEN ? THEN datetime('now') END)",
+                (r["raw"], r["email"], r["name"], fp,
+                 "matched" if hit else "pending",
+                 hit["id"] if hit else None, 1 if hit else 0))
+            if hit:
+                await db.execute(
+                    "UPDATE players SET fce_verified=1, fce_verified_at=datetime('now') "
+                    "WHERE id=?", (hit["id"],))
+                matched += 1
+            added += 1
+        await db.commit()
+    pending = await fce_pending()
+    return {"строк в выгрузке": len(rows), "новых": added,
+            "сошлись по почте": matched, "уже были": already,
+            "ждут решения": len(pending)}
+
+
+async def fce_pending() -> list[dict]:
+    """Rows nobody has settled yet, each with the likeliest players under it."""
+    async with conn() as db:
+        cur = await db.execute(
+            "SELECT id, raw, email, name, imported_at FROM fce_import_rows "
+            "WHERE status='pending' ORDER BY id")
+        rows = await cur.fetchall()
+        cur = await db.execute(
+            "SELECT id, name, level FROM players "
+            "WHERE rating_excluded=0 AND fce_verified=0")
+        players = await cur.fetchall()
+    return [{"row_id": r["id"], "raw": r["raw"], "email": r["email"],
+             "name": r["name"], "imported_at": r["imported_at"],
+             "candidates": _fce_candidates(r["name"], players)} for r in rows]
+
+
+async def fce_resolve(row_id: int, player_id: int | None, admin_tg: int | None):
+    """An admin either points a row at a player, or marks it as nobody's."""
+    async with conn() as db:
+        if player_id is None:
+            await db.execute(
+                "UPDATE fce_import_rows SET status='rejected', player_id=NULL, "
+                "decided_by=?, decided_at=datetime('now') WHERE id=?",
+                (admin_tg, row_id))
+        else:
+            cur = await db.execute(
+                "SELECT email FROM fce_import_rows WHERE id=?", (row_id,))
+            row = await cur.fetchone()
+            await db.execute(
+                "UPDATE fce_import_rows SET status='matched', player_id=?, "
+                "decided_by=?, decided_at=datetime('now') WHERE id=?",
+                (player_id, admin_tg, row_id))
+            await db.execute(
+                "UPDATE players SET fce_verified=1, fce_verified_at=datetime('now') "
+                "WHERE id=?", (player_id,))
+            if row and row["email"]:
+                await db.execute(
+                    "UPDATE players SET fce_email=COALESCE(fce_email, ?) WHERE id=?",
+                    (row["email"], player_id))
+        await db.commit()
+    return {"ok": True}
+
+
+async def fce_unverify(player_id: int, admin_tg: int | None):
+    """FCE revoked the KYC, or the badge was put on the wrong person."""
+    async with conn() as db:
+        await db.execute(
+            "UPDATE players SET fce_verified=0, fce_verified_at=NULL WHERE id=?",
+            (player_id,))
+        await db.execute(
+            "UPDATE fce_import_rows SET status='rejected', decided_by=?, "
+            "decided_at=datetime('now') WHERE player_id=? AND status='matched'",
+            (admin_tg, player_id))
+        await db.commit()
+    return {"ok": True}
+
+
+async def fce_stats() -> dict:
+    async with conn() as db:
+        cur = await db.execute(
+            """SELECT
+                 (SELECT COUNT(*) FROM players WHERE rating_excluded=0
+                    AND telegram_id IS NOT NULL) AS linked,
+                 (SELECT COUNT(*) FROM players WHERE fce_email IS NOT NULL) AS declared,
+                 (SELECT COUNT(*) FROM players WHERE fce_verified=1) AS verified,
+                 (SELECT COUNT(*) FROM fce_import_rows WHERE status='pending') AS pending,
+                 (SELECT COUNT(*) FROM fce_import_rows) AS rows_total""")
+        r = await cur.fetchone()
+    return dict(r)
+
+
+# ─── FCE Activity: the quarter standings ─────────────────────────────────
+# Rules agreed with Roman on 2026-11-25, after backtesting three metrics on
+# the club's own history:
+#   * one club-wide table, no level brackets — per-tournament growth turned out
+#     not to depend on strength (+0.0023 / +0.0028 / +0.0022 across thirds),
+#     so brackets would have protected nobody;
+#   * the metric is growth PER TOURNAMENT, not total — total growth tracks
+#     attendance, which is flat per tournament (+0.0020 / +0.0011 / +0.0024);
+#   * attendance is the gate instead: 10 tournaments in the quarter, and 3
+#     before it opened, which also shuts out a rating still calibrating and the
+#     "enter me a level lower" route to a prize.
+# The club plays in Dubai while the server stamps UTC: a tournament set up the
+# evening before is stored under the previous date. Every quarter and programme
+# date is compared in club time.
+FCE_LOCAL = "+4 hours"
+FCE_MIN_TOURNAMENTS = 10      # in the quarter — roughly once a week
+FCE_MIN_BEFORE = 3            # before it opened — the rating must be settled
+FCE_PRIZES = [("iphone", 3), ("kit", 7)]   # places 1-3, then 4-10
+
+
+async def fce_take_snapshot(code: str, start_date: str, end_date: str) -> dict:
+    """Freeze every player's rating at the opening of a quarter. Re-running it
+    replaces the snapshot, so a mistake before the start is fixable; once the
+    quarter is running it should not be touched."""
+    async with conn() as db:
+        await db.execute(
+            "INSERT INTO fce_quarters(code, start_date, end_date, taken_at) "
+            "VALUES(?,?,?,datetime('now')) ON CONFLICT(code) DO UPDATE SET "
+            "start_date=excluded.start_date, end_date=excluded.end_date, "
+            "taken_at=excluded.taken_at", (code, start_date, end_date))
+        await db.execute("DELETE FROM fce_snapshots WHERE code=?", (code,))
+        await db.execute(
+            """INSERT INTO fce_snapshots(code, player_id, elo, tournaments_before)
+               SELECT ?, p.id, p.elo,
+                      (SELECT COUNT(*) FROM elo_history h WHERE h.player_id = p.id)
+               FROM players p
+               WHERE p.elo IS NOT NULL AND p.rating_excluded = 0""", (code,))
+        cur = await db.execute("SELECT COUNT(*) FROM fce_snapshots WHERE code=?", (code,))
+        n = (await cur.fetchone())[0]
+        await db.commit()
+    return {"code": code, "start_date": start_date, "end_date": end_date, "players": n}
+
+
+async def fce_quarter(code: str | None = None):
+    async with conn() as db:
+        if code:
+            cur = await db.execute("SELECT * FROM fce_quarters WHERE code=?", (code,))
+        else:
+            cur = await db.execute(
+                "SELECT * FROM fce_quarters ORDER BY start_date DESC LIMIT 1")
+        return row_to_dict(await cur.fetchone())
+
+
+async def fce_standings(code: str | None = None) -> dict:
+    """The cup table. Everyone with a snapshot who played at least once in the
+    quarter appears; `eligible` says whether they are actually in the running,
+    and only eligible rows are ranked and given a prize."""
+    q = await fce_quarter(code)
+    if not q:
+        return {"quarter": None, "rows": []}
+    async with conn() as db:
+        cur = await db.execute(
+            """SELECT s.player_id AS pid, p.name, p.level, p.photo_url,
+                      COALESCE(p.fce_verified, 0) AS fce_verified,
+                      s.elo AS elo_start, s.tournaments_before AS before,
+                      p.elo AS elo_now,
+                      (SELECT COUNT(*) FROM elo_history h
+                         JOIN tournaments t ON t.id = h.tournament_id
+                        WHERE h.player_id = s.player_id
+                          AND date(t.created_at, ?) >= date(?)
+                          AND date(t.created_at, ?) <= date(?)) AS played
+               FROM fce_snapshots s JOIN players p ON p.id = s.player_id
+               WHERE s.code = ? AND p.rating_excluded = 0""",
+            (FCE_LOCAL, q["start_date"], FCE_LOCAL, q["end_date"], q["code"]))
+        rows = [row_to_dict(r) for r in await cur.fetchall()]
+
+    out = []
+    for r in rows:
+        if not r["played"]:
+            continue
+        growth = (r["elo_now"] or r["elo_start"]) - r["elo_start"]
+        out.append({
+            "player_id": r["pid"], "name": r["name"], "level": r["level"],
+            "photo_url": r["photo_url"], "fce_verified": bool(r["fce_verified"]),
+            "elo_start": round(r["elo_start"], 3),
+            "elo_now": round(r["elo_now"] or r["elo_start"], 3),
+            "growth": round(growth, 3),
+            "rate": round(growth / r["played"], 4),
+            "played": r["played"], "before": r["before"],
+            "eligible": r["played"] >= FCE_MIN_TOURNAMENTS and r["before"] >= FCE_MIN_BEFORE,
+        })
+
+    ranked = sorted([x for x in out if x["eligible"]],
+                    key=lambda x: (-x["rate"], -x["played"], x["name"]))
+    # Everyone who qualified is ranked and keeps their place, but the deck
+    # pays only players who finished KYC. So an unverified leader still shows
+    # up where they earned it — and the prize moves past them to the next one
+    # who did register. Seeing yourself first with the prize out of reach is
+    # the whole nudge (Roman, 2026-11-25).
+    place = awarded = 0
+    for x in ranked:
+        place += 1
+        x["place"] = place
+        if x["fce_verified"]:
+            awarded += 1
+            x["prize"] = ("iphone" if awarded <= 3 else ("kit" if awarded <= 10 else None))
+            x["prize_place"] = awarded
+        else:
+            x["prize"] = None
+            x["prize_place"] = None
+    rest = sorted([x for x in out if not x["eligible"]],
+                  key=lambda x: (-x["played"], -x["rate"]))
+    for x in rest:
+        x["place"] = None
+        x["prize"] = None
+        x["prize_place"] = None
+    return {"quarter": q, "min_tournaments": FCE_MIN_TOURNAMENTS,
+            "min_before": FCE_MIN_BEFORE, "rows": ranked + rest}
+
+
+# ─── FCE Activity: Win & Get Free Game ───────────────────────────────────
+FCE_VOUCHER_MONTHS = 12       # a voucher lives a year (Liza/Roman, 2026-11-25)
+
+
+async def fce_issue_vouchers(tid: int) -> dict:
+    """Hand a free game to everyone who shares first place in a finished
+    tournament. Safe to call again: the unique index means a tournament can
+    only ever mint one voucher per player."""
+    t = await get_tournament(tid)
+    if not t or t.get("status") != "finished" or t.get("mode") == "casual":
+        return {"issued": 0, "skipped": "не завершённый турнир"}
+    from .config import FCE_VOUCHERS_FROM
+    async with conn() as db:
+        cur = await db.execute("SELECT date(created_at, ?) FROM tournaments WHERE id=?",
+                               (FCE_LOCAL, tid))
+        day = (await cur.fetchone())[0]
+    if FCE_VOUCHERS_FROM and day < FCE_VOUCHERS_FROM:
+        return {"issued": 0, "skipped": f"турнир до старта программы ({FCE_VOUCHERS_FROM})"}
+    rows = await _ranked_standings(t)
+    winners = [pid for r in rows if r.get("place") == 1
+               for pid in (r.get("player_ids") or []) if pid]
+    if not winners:
+        return {"issued": 0}
+    # A coach plays to make the evening work, not to collect the sponsor's
+    # prizes — the same people excluded from the rating are excluded here.
+    async with conn() as db:
+        qmarks = ",".join("?" * len(winners))
+        cur = await db.execute(
+            f"SELECT id FROM players WHERE id IN ({qmarks}) AND rating_excluded=0",
+            winners)
+        winners = [r[0] for r in await cur.fetchall()]
+    if not winners:
+        return {"issued": 0, "skipped": "только тренеры"}
+    issued = 0
+    async with conn() as db:
+        for pid in winners:
+            cur = await db.execute(
+                "INSERT OR IGNORE INTO fce_vouchers(player_id, tournament_id, expires_at) "
+                "VALUES(?,?, date('now', ?))",
+                (pid, tid, f"+{FCE_VOUCHER_MONTHS} months"))
+            issued += cur.rowcount or 0
+        await db.commit()
+    return {"issued": issued, "winners": len(winners), "tournament_id": tid}
+
+
+def _voucher_state(v: dict, verified: bool) -> str:
+    """A voucher's state is derived, never stored: 'redeemed' once spent,
+    'expired' past its date, 'locked' while its owner has not registered with
+    FCE, otherwise 'active'. Deriving it means a player registering today
+    unlocks every voucher they already hold, with nothing to migrate."""
+    if v["redeemed_at"]:
+        return "redeemed"
+    from datetime import date
+    if v["expires_at"] and v["expires_at"] < date.today().isoformat():
+        return "expired"
+    return "active" if verified else "locked"
+
+
+async def fce_my_vouchers(tg_id: int) -> dict:
+    async with conn() as db:
+        cur = await db.execute(
+            "SELECT id, COALESCE(fce_verified,0) AS v FROM players WHERE telegram_id=?",
+            (tg_id,))
+        me = await cur.fetchone()
+        if not me:
+            return {"vouchers": [], "active": 0}
+        cur = await db.execute(
+            """SELECT f.id, f.tournament_id, f.issued_at, f.expires_at, f.redeemed_at,
+                      t.name AS tournament
+                 FROM fce_vouchers f LEFT JOIN tournaments t ON t.id = f.tournament_id
+                WHERE f.player_id = ? ORDER BY f.issued_at DESC""", (me["id"],))
+        rows = [row_to_dict(r) for r in await cur.fetchall()]
+    for r in rows:
+        r["state"] = _voucher_state(r, bool(me["v"]))
+    return {"vouchers": rows, "active": sum(1 for r in rows if r["state"] == "active")}
+
+
+async def fce_all_vouchers(state: str | None = None) -> dict:
+    """Every voucher in the club, for the admin who pays for the games."""
+    async with conn() as db:
+        cur = await db.execute(
+            """SELECT f.id, f.player_id, p.name, COALESCE(p.fce_verified,0) AS verified,
+                      f.tournament_id, t.name AS tournament,
+                      f.issued_at, f.expires_at, f.redeemed_at, f.redeemed_by
+                 FROM fce_vouchers f
+                 JOIN players p ON p.id = f.player_id
+                 LEFT JOIN tournaments t ON t.id = f.tournament_id
+                ORDER BY f.redeemed_at IS NOT NULL, f.issued_at DESC""")
+        rows = [row_to_dict(r) for r in await cur.fetchall()]
+    for r in rows:
+        r["state"] = _voucher_state(r, bool(r["verified"]))
+    if state:
+        rows = [r for r in rows if r["state"] == state]
+    counts = {}
+    for r in rows:
+        counts[r["state"]] = counts.get(r["state"], 0) + 1
+    return {"vouchers": rows, "counts": counts}
+
+
+async def fce_redeem_voucher(voucher_id: int, admin_tg: int | None, note: str | None = None):
+    """Burn a voucher — the game has been paid for out of the sponsor's budget.
+    Full admins only, and only once."""
+    async with conn() as db:
+        cur = await db.execute(
+            """SELECT f.*, COALESCE(p.fce_verified,0) AS verified
+                 FROM fce_vouchers f JOIN players p ON p.id=f.player_id
+                WHERE f.id=?""", (voucher_id,))
+        v = row_to_dict(await cur.fetchone())
+        if not v:
+            raise ValueError("Ваучер не найден")
+        state = _voucher_state(v, bool(v["verified"]))
+        if state != "active":
+            raise ValueError({
+                "redeemed": "Ваучер уже погашен",
+                "expired": "Срок ваучера истёк",
+                "locked": "Игрок ещё не зарегистрировался на fce.global",
+            }.get(state, "Ваучер недоступен"))
+        await db.execute(
+            "UPDATE fce_vouchers SET redeemed_at=datetime('now'), redeemed_by=?, "
+            "note=COALESCE(?, note) WHERE id=?", (admin_tg, note, voucher_id))
+        await db.commit()
+    return {"ok": True, "voucher_id": voucher_id}
+
+
+async def fce_backfill_vouchers(since: str | None = None) -> dict:
+    """Issue vouchers for tournaments that finished before the feature existed
+    — used once when the programme opens, and harmless to repeat."""
+    async with conn() as db:
+        cur = await db.execute(
+            "SELECT id FROM tournaments WHERE status='finished' AND mode!='casual' "
+            "AND (? IS NULL OR date(created_at) >= date(?)) ORDER BY id", (since, since))
+        ids = [r[0] for r in await cur.fetchall()]
+    total = 0
+    for tid in ids:
+        total += (await fce_issue_vouchers(tid)).get("issued", 0)
+    return {"tournaments": len(ids), "issued": total}

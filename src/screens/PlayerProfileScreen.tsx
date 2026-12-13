@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { T, BRAND_CLUB } from '../lib/tokens';
+import { FceBadge } from '../components/FceBadge';
 import { SocialProfile } from '../components/SocialProfile';
 import { EloChart } from '../components/EloChart';
 import { InstagramLine } from '../components/InstagramLine';
@@ -175,6 +176,8 @@ export function PlayerProfileScreen({ pid, onBack, onEdit, onOpenTournament }: P
               <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
                 <LevelBadge level={data.player.level} />
                 <SideBadge side={data.player.side} />
+                {/* FCE Activity: public for the duration of the programme. */}
+                {!!data.player.fce_verified && <FceBadge height={10} />}
                 {data.player.elo != null && (
                   <span style={{
                     fontFamily: T.fontDisplay, fontSize: 10, fontWeight: 700, letterSpacing: 0.5,

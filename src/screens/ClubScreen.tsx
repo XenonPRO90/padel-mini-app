@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { T } from '../lib/tokens';
+import { FceBadge } from '../components/FceBadge';
 import { ELabel, EGoldFrame, EMedal, EPlace } from '../lib/elegant';
 import { LevelBadge } from '../components/Badges';
 import { Avatar } from './PlayersScreen';
@@ -88,6 +89,7 @@ function RatingView({ onOpenPlayer }: { onOpenPlayer?: (p: Player) => void }) {
                     whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                   }}>{r.name}</span>
                   <LevelBadge level={r.level} size="sm" />
+                  {r.fce_verified && <FceBadge height={8} />}
                 </div>
                 {r.validating ? (
                   <span style={{ fontFamily: T.fontSerif, fontStyle: 'italic', fontSize: 11.5, color: T.muted, whiteSpace: 'nowrap' }}>

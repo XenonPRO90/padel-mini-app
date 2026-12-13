@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TabBar } from './components/TabBar';
 import { TournamentSwitcher } from './components/TournamentSwitcher';
+import { FCE, FCE_ART } from './lib/fceBrand';
 import { HomeScreen } from './screens/HomeScreen';
 import { PlayersScreen } from './screens/PlayersScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
@@ -19,6 +20,8 @@ import { TournamentDetailScreen } from './screens/TournamentDetailScreen';
 import { RoundDetailScreen } from './screens/RoundDetailScreen';
 import { CelebrationScreen } from './screens/CelebrationScreen';
 import { SchedulePosterScreen } from './screens/SchedulePosterScreen';
+import { FceCupScreen } from './screens/FceCupScreen';
+import { FceAdminScreen } from './screens/FceAdminScreen';
 import { useMe } from './api/me';
 import { T } from './lib/tokens';
 import type { Player } from './lib/types';
@@ -37,6 +40,8 @@ type Screen =
   | { name: 'playerProfile'; player: Player }
   | { name: 'myProfile' }
   | { name: 'adminRequests' }
+  | { name: 'fceCup' }
+  | { name: 'fceAdmin' }
   | { name: 'admins' }
   | { name: 'tournamentDetail'; tid: number }
   | { name: 'roundDetail'; tid: number; roundNum: number; mode?: string }
@@ -173,6 +178,7 @@ export default function App() {
               onAddPlayer={() => push({ name: 'playerEdit', player: null })}
               onOpenRequests={() => push({ name: 'adminRequests' })}
               onOpenAdmins={() => push({ name: 'admins' })}
+              onOpenFce={() => push({ name: 'fceAdmin' })}
             />
           )}
           {homePane('club',
@@ -213,6 +219,8 @@ export default function App() {
           {top.name === 'adminRequests' && (
             <AdminRequestsScreen onBack={pop} />
           )}
+          {top.name === 'fceCup' && <FceCupScreen onBack={pop} />}
+          {top.name === 'fceAdmin' && <FceAdminScreen onBack={pop} />}
           {top.name === 'admins' && (
             <AdminsScreen onBack={pop} />
           )}
@@ -241,6 +249,37 @@ export default function App() {
             <SchedulePosterScreen onClose={pop} tid={activeTid} />
           )}
         </div>
+        {/* The sponsor runs across the whole app, not just its own page: a
+            slim band above the tab bar, present on every home tab. It costs
+            one line of height and never a tab slot — the bar belongs to the
+            club (Roman, 2026-11-25). */}
+        {showTabBar && (
+          <button onClick={() => push({ name: 'fceCup' })} style={{
+            position: 'relative', overflow: 'hidden',
+            display: 'flex', alignItems: 'center', gap: 10, width: '100%',
+            background: `${FCE.ground} url(${FCE_ART.wave}) center 70% / cover no-repeat`,
+            border: 'none', borderTop: `1px solid ${FCE.line}`,
+            padding: '9px 14px', cursor: 'pointer', textAlign: 'left', fontFamily: FCE.font,
+          }}>
+            <img src={FCE_ART.iphoneTight} alt="" aria-hidden style={{
+              width: 30, height: 42, objectFit: 'cover', borderRadius: 6, flexShrink: 0,
+            }} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: FCE.navy }}>
+                Кубок FCE
+              </span>
+              <span style={{
+                display: 'block', fontSize: 12, color: FCE.gray, marginTop: 1,
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              }}>Бесплатные игры и 3 × iPhone 18 Pro</span>
+            </span>
+            <span style={{
+              flexShrink: 0, background: FCE.blue, color: FCE.white, borderRadius: 999,
+              padding: '6px 12px', fontSize: 12, fontWeight: 600,
+              boxShadow: '0 4px 12px rgba(36, 104, 255, 0.25)',
+            }}>Подробнее</span>
+          </button>
+        )}
         {showTabBar && (
           <TabBar
             active={tab}

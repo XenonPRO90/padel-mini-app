@@ -49,3 +49,19 @@ BRAND = os.getenv("BRAND", "padel")
 FEATURES = {
     "social": BRAND == "fce",
 }
+
+# Sponsor presence on the cards the club sends after every tournament. Off by
+# default and switched on per instance, because the cards go out the same
+# evening: the logo must not appear before the programme is announced. Never
+# applies to the FCE instance itself, where it would be the club's own mark.
+FCE_SPONSOR = os.getenv("FCE_SPONSOR", "0") == "1" and BRAND != "fce"
+
+# Where a player goes to register. The real one carries FCE's promo code for
+# the $1 000 of commission-free volume, so it lives in config and can be
+# swapped without touching the app (Roman, 2026-11-25).
+FCE_SIGNUP_URL = os.getenv("FCE_SIGNUP_URL", "https://fce.global/signup?ref=padelmasters")
+
+# Free games are earned from this club-local date on: the programme opens with
+# the cup quarter on 15 December (Roman, 2026-12-13), so the evenings before it
+# pay nothing even though the code is already live.
+FCE_VOUCHERS_FROM = os.getenv("FCE_VOUCHERS_FROM", "2026-12-15")

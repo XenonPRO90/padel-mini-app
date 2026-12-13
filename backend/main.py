@@ -12,7 +12,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from .config import CORS_ORIGINS, CORS_ORIGIN_REGEX, FEATURES
+from .config import CORS_ORIGINS, CORS_ORIGIN_REGEX, FEATURES, FCE_SIGNUP_URL
 from .auth import get_tg_user
 from . import queries as q
 from . import cards as cards_mod
@@ -394,6 +394,113 @@ async def update_me_profile(body: OwnProfileBody, user=Depends(get_tg_user)):
             set_show_username="show_username" in body.model_fields_set)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+class FceEmailBody(BaseModel):
+    email: str | None = None
+
+
+@app.put("/api/me/fce")
+async def set_my_fce_email(body: FceEmailBody, user=Depends(get_tg_user)):
+    """The player tells us which address they registered with on fce.global.
+    That address, not their name, is what the sponsor's daily export is matched
+    against (Roman, 2026-11-25)."""
+    if user.get("_dev_mode"):
+        raise HTTPException(400, "dev mode")
+    try:
+        return await q.set_own_fce_email(user["id"], body.email)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/admin/fce")
+async def fce_admin_state(_admin=Depends(get_full_admin)):
+    """Counts plus everything the export could not settle by itself."""
+    return {"stats": await q.fce_stats(), "pending": await q.fce_pending()}
+
+
+class FceImportBody(BaseModel):
+    text: str
+
+
+@app.post("/api/admin/fce/import")
+async def fce_admin_import(body: FceImportBody, _admin=Depends(get_full_admin)):
+    return await q.fce_import(body.text)
+
+
+class FceResolveBody(BaseModel):
+    row_id: int
+    player_id: int | None = None
+
+
+@app.post("/api/admin/fce/resolve")
+async def fce_admin_resolve(body: FceResolveBody, admin=Depends(get_full_admin)):
+    return await q.fce_resolve(body.row_id, body.player_id, admin.get("id"))
+
+
+class FceUnverifyBody(BaseModel):
+    player_id: int
+
+
+@app.post("/api/admin/fce/unverify")
+async def fce_admin_unverify(body: FceUnverifyBody, admin=Depends(get_full_admin)):
+    return await q.fce_unverify(body.player_id, admin.get("id"))
+
+
+class FceSnapshotBody(BaseModel):
+    # The programme's first quarter, agreed with FCE: 1 Dec 2026 — 28 Feb 2027.
+    code: str = "2026-12"
+    start_date: str = "2026-12-15"
+    end_date: str = "2027-03-15"
+
+
+@app.post("/api/admin/fce/snapshot")
+async def fce_admin_snapshot(body: FceSnapshotBody, _admin=Depends(get_full_admin)):
+    """Freeze the ratings the quarter is measured from. Taken once, at the
+    announcement, before the first tournament of the quarter."""
+    return await q.fce_take_snapshot(body.code, body.start_date, body.end_date)
+
+
+@app.get("/api/fce/standings")
+async def fce_standings(code: str | None = None, _user=Depends(get_tg_user)):
+    out = await q.fce_standings(code)
+    out["signup_url"] = FCE_SIGNUP_URL
+    return out
+
+
+@app.get("/api/me/vouchers")
+async def my_vouchers(user=Depends(get_tg_user)):
+    if user.get("_dev_mode"):
+        return {"vouchers": [], "active": 0}
+    return await q.fce_my_vouchers(user["id"])
+
+
+@app.get("/api/admin/fce/vouchers")
+async def fce_vouchers_list(state: str | None = None, _admin=Depends(get_full_admin)):
+    return await q.fce_all_vouchers(state)
+
+
+class FceRedeemBody(BaseModel):
+    voucher_id: int
+    note: str | None = None
+
+
+@app.post("/api/admin/fce/vouchers/redeem")
+async def fce_voucher_redeem(body: FceRedeemBody, admin=Depends(get_full_admin)):
+    """Burn a voucher once the game has been paid for out of FCE's budget."""
+    try:
+        return await q.fce_redeem_voucher(body.voucher_id, admin.get("id"), body.note)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class FceBackfillBody(BaseModel):
+    since: str | None = None
+
+
+@app.post("/api/admin/fce/vouchers/backfill")
+async def fce_voucher_backfill(body: FceBackfillBody, _admin=Depends(get_full_admin)):
+    return await q.fce_backfill_vouchers(body.since)
 
 
 @app.get("/api/rackets/stats")
