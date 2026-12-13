@@ -2,19 +2,39 @@ import { useState } from 'react';
 import { useMe } from '../api/me';
 import { useSetMyFceEmail, useFceStandings, useMyVouchers,
          type FceStandingRow, type FceVoucher } from '../api/fce';
-import { FceBadge, FceMark } from '../components/FceBadge';
-import { T } from '../lib/tokens';
+import { FceBadge } from '../components/FceBadge';
+import { FCE, FCE_ART } from '../lib/fceBrand';
 import { useT } from '../lib/i18n';
 
-// FCE Activity — the sponsor's programme inside the club app.
+// Кубок FCE — the sponsor's programme inside the club app.
 //
-// The page is deliberately a GUEST on the club's paper: ground, type and cards
-// stay Padel Masters, and FCE enters through the navy header band and a single
-// blue accent that replaces gold inside this screen only. Pouring the whole FCE
-// palette in would read as a different app (Roman, 2026-11-25).
-const NAVY = '#091a38';
-const BLUE = '#1e78f0';
-const BLUE_TINT = '#e8f0fe';
+// This page is the sponsor's own ground, drawn from FCE's brand book in Figma:
+// cool near-white with the book's soft waves, Inter, navy text, FCE Blue for
+// actions and key numbers, white rounded cards and the glass mark. The rest of
+// the app stays on the club's paper; the strip above the tab bar is the door.
+
+const S = {
+  eyebrow: {
+    fontFamily: FCE.font, fontSize: 11, fontWeight: 600, letterSpacing: '0.12em',
+    textTransform: 'uppercase' as const, color: FCE.blue,
+  },
+  h1: { fontFamily: FCE.font, fontSize: 30, fontWeight: 700, color: FCE.navy, lineHeight: 1.1 },
+  h3: { fontFamily: FCE.font, fontSize: 16, fontWeight: 700, color: FCE.navy, lineHeight: 1.3 },
+  body: { fontFamily: FCE.font, fontSize: 14, color: FCE.navy, lineHeight: 1.5 },
+  muted: { fontFamily: FCE.font, fontSize: 12.5, color: FCE.gray, lineHeight: 1.45 },
+};
+
+/** The book's short blue rule under a heading. */
+function Rule() {
+  return <div style={{ width: 32, height: 4, borderRadius: 4, background: FCE.blue }} />;
+}
+
+function openSignup(url?: string | null) {
+  if (!url) return;
+  const tg = window.Telegram?.WebApp;
+  if (tg?.openLink) tg.openLink(url);
+  else window.open(url, '_blank', 'noopener');
+}
 
 export function FceCupScreen({ onBack }: { onBack: () => void }) {
   const t = useT();
@@ -37,139 +57,144 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto' }}>
-      {/* co-branded band */}
-      <div style={{ background: NAVY, padding: '12px 16px 18px' }}>
+    <div style={{
+      display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto',
+      background: FCE.ground, fontFamily: FCE.font,
+    }}>
+      {/* hero: the book's wave ground with the glass mark */}
+      <div style={{
+        position: 'relative', flexShrink: 0, padding: '14px 20px 28px',
+        backgroundImage: `url(${FCE_ART.wave})`, backgroundSize: 'cover',
+        backgroundPosition: 'center bottom', overflow: 'hidden',
+      }}>
+        <img src={FCE_ART.logoGlass} alt="" aria-hidden style={{
+          position: 'absolute', right: -14, top: 26, width: 150, height: 'auto',
+          opacity: 0.95, pointerEvents: 'none',
+        }} />
         <button onClick={onBack} style={{
-          background: 'transparent', border: 'none', padding: 0, cursor: 'pointer',
-          color: '#8aa0c4', fontFamily: T.fontSerif, fontSize: 14,
+          position: 'relative', background: 'transparent', border: 'none', padding: 0,
+          cursor: 'pointer', color: FCE.navy, fontFamily: FCE.font, fontSize: 14, fontWeight: 500,
         }}>← {t('common.back')}</button>
-        <div style={{
-          marginTop: 14, fontFamily: T.fontDisplay, fontSize: 9.5, letterSpacing: '0.28em',
-          color: '#8aa0c4', fontWeight: 700,
-        }}>PADEL CLUB × FCE</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
-          <FceMark size={28} />
-          <div style={{ fontFamily: T.fontSerif, fontSize: 26, color: '#fff', fontWeight: 700 }}>
-            FCE Activity
+        <div style={{ position: 'relative', marginTop: 28, maxWidth: 230 }}>
+          <div style={S.eyebrow}>Padel Masters × FCE</div>
+          <div style={{ ...S.h1, marginTop: 8 }}>Кубок FCE</div>
+          <div style={{ marginTop: 12 }}><Rule /></div>
+          <div style={{ ...S.body, color: FCE.gray, marginTop: 12 }}>
+            Бесплатные игры за победы, три iPhone 18 Pro за прорыв в рейтинге
+            и фирменная форма.
           </div>
-        </div>
-        <div style={{ marginTop: 8, fontFamily: T.fontSerif, fontSize: 13.5, color: '#b9c7de', lineHeight: 1.45 }}>
-          Спонсорская программа клуба: бесплатные игры за победы, три iPhone 18 Pro
-          за прорыв в рейтинге и фирменная форма.
         </div>
       </div>
 
-      <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {/* status */}
-        <div style={{
-          background: verified ? BLUE_TINT : T.cream, borderRadius: 12,
-          border: `1px solid ${verified ? `${BLUE}44` : T.paperEdge}`, padding: 14,
-        }}>
-          {verified ? (
-            <>
+      <div style={{ padding: '0 16px 32px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {verified ? (
+          <div style={{ ...FCE.card, padding: 16, display: 'flex', gap: 12, alignItems: 'center' }}>
+            <img src={FCE_ART.shieldWallet} alt="" aria-hidden style={{
+              width: 72, height: 60, objectFit: 'cover', borderRadius: 12, flexShrink: 0,
+            }} />
+            <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <FceBadge height={10} />
-                <span style={{ fontFamily: T.fontDisplay, fontSize: 11, fontWeight: 700,
-                               letterSpacing: '0.1em', color: BLUE }}>УЧАСТВУЕШЬ</span>
+                <span style={{ ...S.eyebrow, fontSize: 10.5 }}>Участвуешь</span>
               </div>
-              <div style={{ marginTop: 8, fontFamily: T.fontSerif, fontSize: 14, color: T.ink, lineHeight: 1.5 }}>
-                Регистрация подтверждена. У тебя $1 000 обмена без комиссии на fce.global,
-                и ты в зачёте на призы.
+              <div style={{ ...S.body, marginTop: 6 }}>
+                Регистрация подтверждена: ты в зачёте, и у тебя $1 000 обмена
+                без комиссии на fce.global.
               </div>
               {player?.fce_email && (
-                <div style={{ marginTop: 6, fontFamily: T.fontDisplay, fontSize: 12, color: T.muted }}>
-                  {player.fce_email}
+                <div style={{ ...S.muted, marginTop: 4 }}>{player.fce_email}</div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div style={{ ...FCE.card, padding: 16 }}>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={S.eyebrow}>Как участвовать</div>
+                <div style={{ ...S.h3, marginTop: 6 }}>
+                  Зарегистрируйся на fce.global и пройди верификацию
                 </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div style={{ fontFamily: T.fontDisplay, fontSize: 11, fontWeight: 700,
-                            letterSpacing: '0.1em', color: T.muted }}>КАК УЧАСТВОВАТЬ</div>
-              <div style={{ marginTop: 8, fontFamily: T.fontSerif, fontSize: 14, color: T.ink, lineHeight: 1.5 }}>
-                Зарегистрируйся на fce.global и пройди верификацию. Потом впиши здесь почту,
-                на которую регистрировался — по ней мы тебя найдём в списке и включим в зачёт.
               </div>
-              {/* The link carries FCE's promo, so registering through it is
-                  what makes the $1 000 appear. Opened outside Telegram: it is
-                  an exchange sign-up with KYC, not a mini-app page. */}
-              <button
-                onClick={() => {
-                  const url = standings?.signup_url;
-                  if (!url) return;
-                  const tg = window.Telegram?.WebApp;
-                  if (tg?.openLink) tg.openLink(url);
-                  else window.open(url, '_blank', 'noopener');
-                }}
-                disabled={!standings?.signup_url}
-                style={{
-                  marginTop: 12, width: '100%', padding: '12px 16px', borderRadius: 10,
-                  border: 'none', background: NAVY, color: '#fff', cursor: 'pointer',
-                  fontFamily: T.fontDisplay, fontSize: 14.5, fontWeight: 700,
-                }}
-              >Зарегистрироваться на fce.global</button>
-              <div style={{
-                marginTop: 6, fontFamily: T.fontSerif, fontSize: 12.5, color: T.muted,
-                lineHeight: 1.45, textAlign: 'center',
-              }}>По этой ссылке начисляется $1 000 обмена без комиссии</div>
+              <img src={FCE_ART.kyc} alt="" aria-hidden style={{
+                width: 76, height: 'auto', flexShrink: 0,
+              }} />
+            </div>
+            {/* The link carries FCE's promo, so registering through it is
+                what makes the $1 000 appear. Opened outside Telegram: it is
+                an exchange sign-up with KYC, not a mini-app page. */}
+            <button
+              onClick={() => openSignup(standings?.signup_url)}
+              disabled={!standings?.signup_url}
+              style={{
+                marginTop: 14, width: '100%', padding: '14px 16px', borderRadius: 12,
+                border: 'none', background: FCE.blue, color: FCE.white, cursor: 'pointer',
+                fontFamily: FCE.font, fontSize: 15, fontWeight: 600,
+                boxShadow: '0 6px 16px rgba(36, 104, 255, 0.28)',
+              }}
+            >Зарегистрироваться на fce.global</button>
+            <div style={{ ...S.muted, marginTop: 8, textAlign: 'center' }}>
+              По этой ссылке начисляется $1 000 обмена без комиссии
+            </div>
 
-              <div style={{ marginTop: 14, fontFamily: T.fontDisplay, fontSize: 11,
-                            fontWeight: 700, letterSpacing: '0.1em', color: T.muted }}>
-                ПОСЛЕ РЕГИСТРАЦИИ
-              </div>
-              <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-                <input
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="почта на fce.global"
-                  inputMode="email"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  style={{
-                    flex: 1, minWidth: 0, boxSizing: 'border-box', padding: '10px 12px',
-                    borderRadius: 10, border: `1px solid ${T.paperEdge}`, background: '#fff',
-                    fontFamily: T.fontDisplay, fontSize: 14, color: T.ink,
-                  }}
-                />
-                <button
-                  onClick={submit}
-                  disabled={save.isPending || !email.trim()}
-                  style={{
-                    padding: '10px 16px', borderRadius: 10, border: 'none',
-                    background: email.trim() ? BLUE : T.paperEdge, color: '#fff',
-                    fontFamily: T.fontDisplay, fontSize: 14, fontWeight: 700,
-                    cursor: email.trim() ? 'pointer' : 'default', flexShrink: 0,
-                  }}
-                >{save.isPending ? '…' : 'Сохранить'}</button>
-              </div>
-              {err && (
-                <div style={{ marginTop: 8, fontFamily: T.fontSerif, fontSize: 13, color: T.loss }}>{err}</div>
-              )}
-              <div style={{ marginTop: 10, fontFamily: T.fontSerif, fontSize: 12, color: T.muted, lineHeight: 1.45 }}>
-                Почту видит только администрация клуба — в клубе она не показывается.
-              </div>
-            </>
-          )}
-        </div>
+            <div style={{ height: 1, background: FCE.line, margin: '16px 0' }} />
+
+            <div style={{ ...S.body, fontWeight: 600 }}>Уже зарегистрировался?</div>
+            <div style={{ ...S.muted, marginTop: 2 }}>
+              Впиши почту, на которую регистрировался, — по ней мы найдём тебя
+              и включим в зачёт.
+            </div>
+            <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
+              <input
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="почта на fce.global"
+                inputMode="email"
+                autoCapitalize="off"
+                autoCorrect="off"
+                style={{
+                  flex: 1, minWidth: 0, boxSizing: 'border-box', padding: '12px 14px',
+                  borderRadius: 12, border: `1px solid ${FCE.line}`, background: FCE.ground,
+                  fontFamily: FCE.font, fontSize: 14, color: FCE.navy, outline: 'none',
+                }}
+              />
+              <button
+                onClick={submit}
+                disabled={save.isPending || !email.trim()}
+                style={{
+                  padding: '12px 16px', borderRadius: 12, border: 'none',
+                  background: email.trim() ? FCE.navy : FCE.ice,
+                  color: email.trim() ? FCE.white : FCE.gray,
+                  fontFamily: FCE.font, fontSize: 14, fontWeight: 600,
+                  cursor: email.trim() ? 'pointer' : 'default', flexShrink: 0,
+                }}
+              >{save.isPending ? '…' : 'Сохранить'}</button>
+            </div>
+            {err && <div style={{ ...S.muted, marginTop: 8, color: FCE.loss }}>{err}</div>}
+            <div style={{ ...S.muted, marginTop: 10, fontSize: 12 }}>
+              Почту видит только администрация клуба — в клубе она не показывается.
+            </div>
+          </div>
+        )}
 
         <MyVouchers list={vouchers?.vouchers ?? []} />
 
-        {/* what you can win */}
-        <Section title="ЧТО МОЖНО ВЫИГРАТЬ">
-          <Rule n="1" head="Бесплатная игра за победу">
-            Занял 1-е место на турнире — следующую игру оплачивает FCE. В парных форматах
-            награду получают оба партнёра.
-          </Rule>
-          <Rule n="2" head="3 × iPhone 18 Pro за прорыв квартала">
-            Побеждает не сила, а рост: считается средний прирост рейтинга за турнир.
-            Первые три места — iPhone, места с 4-го по 10-е — фирменная форма FCE.
-          </Rule>
-          <Rule n="3" head="Кто допущен">
-            Нужно сыграть минимум 10 турниров за квартал и не меньше 3 турниров до его
-            начала. Квартал идёт с 1 декабря по 28 февраля.
-          </Rule>
-        </Section>
+        <div>
+          <SectionHead title="Что можно выиграть" />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <Prize art={FCE_ART.thumbs} n="01" head="Бесплатная игра за победу">
+              Занял 1-е место на турнире — следующую игру оплачивает FCE. В парных
+              форматах награду получают оба партнёра.
+            </Prize>
+            <Prize art={FCE_ART.coins} n="02" head="3 × iPhone 18 Pro за прорыв квартала">
+              Побеждает не сила, а рост: считается средний прирост рейтинга за турнир.
+              Места 1–3 — iPhone, места 4–10 — фирменная форма FCE.
+            </Prize>
+            <Prize art={FCE_ART.shieldWallet} n="03" head="Кто допущен">
+              Минимум 10 турниров за квартал и не меньше 3 турниров до его начала.
+              Квартал идёт с 1 декабря по 28 февраля.
+            </Prize>
+          </div>
+        </div>
 
         <Standings data={standings} myId={player?.id ?? null} />
       </div>
@@ -177,33 +202,29 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function SectionHead({ title }: { title: string }) {
   return (
-    <div>
-      <div style={{
-        fontFamily: T.fontDisplay, fontSize: 10, fontWeight: 700, letterSpacing: '0.18em',
-        color: T.muted, marginBottom: 8,
-      }}>{title}</div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{children}</div>
+    <div style={{ marginBottom: 12, padding: '0 4px' }}>
+      <div style={S.eyebrow}>{title}</div>
     </div>
   );
 }
 
-function Rule({ n, head, children }: { n: string; head: string; children: React.ReactNode }) {
+function Prize({ art, n, head, children }: {
+  art: string; n: string; head: string; children: React.ReactNode;
+}) {
   return (
-    <div style={{
-      display: 'flex', gap: 12, background: T.cream, borderRadius: 12,
-      border: `1px solid ${T.paperEdge}`, padding: 12,
-    }}>
+    <div style={{ ...FCE.card, padding: 14, display: 'flex', gap: 14 }}>
       <div style={{
-        fontFamily: T.fontSerif, fontSize: 20, fontWeight: 700, color: BLUE,
-        lineHeight: 1, width: 18, flexShrink: 0,
-      }}>{n}</div>
+        width: 56, height: 56, borderRadius: 14, background: FCE.ice, flexShrink: 0,
+        overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      }}>
+        <img src={art} alt="" aria-hidden style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      </div>
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontFamily: T.fontSerif, fontSize: 15, fontWeight: 700, color: T.ink }}>{head}</div>
-        <div style={{ marginTop: 4, fontFamily: T.fontSerif, fontSize: 13.5, color: T.ink2, lineHeight: 1.5 }}>
-          {children}
-        </div>
+        <div style={{ fontFamily: FCE.font, fontSize: 13, fontWeight: 700, color: FCE.blue }}>{n}</div>
+        <div style={{ ...S.h3, fontSize: 15, marginTop: 2 }}>{head}</div>
+        <div style={{ ...S.muted, fontSize: 13, marginTop: 4 }}>{children}</div>
       </div>
     </div>
   );
@@ -216,10 +237,10 @@ function Standings({ data, myId }: {
   if (!data?.quarter) {
     return (
       <div style={{
-        border: `1px dashed ${T.paperEdge}`, borderRadius: 12, padding: 16,
-        textAlign: 'center', fontFamily: T.fontSerif, fontSize: 13.5, color: T.muted,
+        ...FCE.card, boxShadow: 'none', border: `1px dashed ${FCE.blue}55`,
+        background: 'transparent', padding: 16, textAlign: 'center', ...S.muted, fontSize: 13.5,
       }}>
-        Таблица «Прорыв квартала» появится здесь 1 декабря.
+        Таблица «Прорыв квартала» появится здесь со стартом квартала.
       </div>
     );
   }
@@ -230,35 +251,38 @@ function Standings({ data, myId }: {
 
   return (
     <div>
-      <div style={{
-        fontFamily: T.fontDisplay, fontSize: 10, fontWeight: 700, letterSpacing: '0.18em',
-        color: T.muted, marginBottom: 8,
-      }}>ПРОРЫВ КВАРТАЛА</div>
+      <SectionHead title="Прорыв квартала" />
 
       {/* Your own standing first: for most people the table is someone else's
           race, while "4 of 10 played" is the thing they can act on. */}
       {mine && (
         <div style={{
-          background: BLUE_TINT, border: `1px solid ${BLUE}44`, borderRadius: 12,
-          padding: 12, marginBottom: 10,
+          ...FCE.card, background: FCE.navy, border: 'none', padding: 16, marginBottom: 10,
+          boxShadow: '0 8px 24px rgba(7, 27, 83, 0.25)',
         }}>
           {mine.eligible ? (
-            <div style={{ fontFamily: T.fontSerif, fontSize: 14, color: T.ink }}>
-              Ты на <b>{mine.place} месте</b> — {fmtRate(mine.rate)} за турнир,
-              сыграно {mine.played}.
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+              <div style={{ fontFamily: FCE.font, fontSize: 34, fontWeight: 700, color: FCE.white, lineHeight: 1 }}>
+                {mine.place}
+              </div>
+              <div style={{ fontFamily: FCE.font, fontSize: 14, color: '#C9D6F5', lineHeight: 1.45 }}>
+                место · <b style={{ color: FCE.sky }}>{fmtRate(mine.rate)}</b> за турнир,
+                сыграно {mine.played}
+              </div>
             </div>
           ) : (
             <>
-              <div style={{ fontFamily: T.fontSerif, fontSize: 14, color: T.ink }}>
-                Сыграно <b>{mine.played} из {need}</b> турниров — этого пока мало для зачёта.
+              <div style={{ fontFamily: FCE.font, fontSize: 14, color: '#C9D6F5', lineHeight: 1.45 }}>
+                Сыграно <b style={{ color: FCE.white }}>{mine.played} из {need}</b> турниров —
+                пока мало для зачёта.
               </div>
               <div style={{
-                marginTop: 8, height: 6, borderRadius: 999, background: '#ffffff',
+                marginTop: 10, height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.14)',
                 overflow: 'hidden',
               }}>
                 <div style={{
-                  width: `${Math.min(100, (mine.played / need) * 100)}%`,
-                  height: '100%', background: BLUE,
+                  width: `${Math.min(100, (mine.played / need) * 100)}%`, height: '100%',
+                  background: `linear-gradient(90deg, ${FCE.blue}, ${FCE.sky})`, borderRadius: 999,
                 }} />
               </div>
             </>
@@ -266,19 +290,16 @@ function Standings({ data, myId }: {
         </div>
       )}
 
-      <div style={{
-        background: T.cream, border: `1px solid ${T.paperEdge}`, borderRadius: 12,
-        overflow: 'hidden',
-      }}>
+      <div style={{ ...FCE.card, overflow: 'hidden' }}>
         {ranked.length > 0 && (
           <div style={{
-            padding: '7px 12px', background: '#f3f7fe',
-            fontFamily: T.fontDisplay, fontSize: 9.5, fontWeight: 700,
-            letterSpacing: '0.16em', color: BLUE,
-          }}>ПРИЗОВАЯ ЗОНА · 1–3 iPhone · 4–10 ФОРМА</div>
+            padding: '9px 14px', background: FCE.ice,
+            fontFamily: FCE.font, fontSize: 11, fontWeight: 600,
+            letterSpacing: '0.06em', color: FCE.blue,
+          }}>Призовая зона · 1–3 iPhone · 4–10 форма</div>
         )}
         {ranked.length === 0 && (
-          <div style={{ padding: 14, fontFamily: T.fontSerif, fontSize: 13.5, color: T.muted }}>
+          <div style={{ padding: 16, ...S.muted, fontSize: 13.5 }}>
             Пока никто не набрал {need} турниров — таблица заполнится по ходу квартала.
           </div>
         )}
@@ -287,14 +308,13 @@ function Standings({ data, myId }: {
             key={r.player_id}
             r={r}
             mine={r.player_id === myId}
+            first={i === 0}
             lastPrize={!!r.prize && !ranked[i + 1]?.prize}
           />
         ))}
       </div>
 
-      <div style={{
-        marginTop: 8, fontFamily: T.fontSerif, fontSize: 12, color: T.muted, lineHeight: 1.45,
-      }}>
+      <div style={{ ...S.muted, fontSize: 12, marginTop: 10, padding: '0 4px' }}>
         Считается средний прирост рейтинга за турнир. Места 1–3 — iPhone 18 Pro,
         места 4–10 — форма FCE. Допуск: {need} турниров за квартал и 3 до его начала.
       </div>
@@ -306,46 +326,46 @@ function fmtRate(v: number) {
   return `${v >= 0 ? '+' : ''}${v.toFixed(4)}`;
 }
 
-function Row({ r, mine, lastPrize }: {
-  r: FceStandingRow; mine: boolean; lastPrize: boolean;
+function Row({ r, mine, first, lastPrize }: {
+  r: FceStandingRow; mine: boolean; first: boolean; lastPrize: boolean;
 }) {
   const prize = r.prize === 'iphone' ? 'iPhone' : r.prize === 'kit' ? 'форма' : '';
   // The prize zone has to be visible at a glance: the three iPhone places get
   // a solid blue disc, the seven kit places a tinted one, everyone below a
   // plain number — and a rule closes the zone so you can see where it ends.
   const disc = r.prize === 'iphone'
-    ? { background: BLUE, color: '#fff', border: `1px solid ${BLUE}` }
+    ? { background: FCE.blue, color: FCE.white }
     : r.prize === 'kit'
-      ? { background: BLUE_TINT, color: BLUE, border: `1px solid ${BLUE}55` }
-      : { background: 'transparent', color: T.muted, border: '1px solid transparent' };
+      ? { background: FCE.ice, color: FCE.blue }
+      : { background: 'transparent', color: FCE.gray };
   return (
     <div style={{
-      display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px',
-      borderTop: `1px solid ${T.paperEdge}`,
-      borderBottom: lastPrize ? `2px solid ${BLUE}55` : undefined,
-      background: mine ? BLUE_TINT : 'transparent',
+      display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px',
+      borderTop: first ? 'none' : `1px solid ${FCE.line}`,
+      borderBottom: lastPrize ? `2px solid ${FCE.blue}40` : undefined,
+      background: mine ? FCE.ice : 'transparent',
     }}>
       <div style={{
-        width: 24, height: 24, borderRadius: 999, flexShrink: 0,
+        width: 26, height: 26, borderRadius: 999, flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontFamily: T.fontSerif, fontSize: 13.5, fontWeight: 700, ...disc,
+        fontFamily: FCE.font, fontSize: 12.5, fontWeight: 700, ...disc,
       }}>{r.place}</div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{
-          fontFamily: T.fontSerif, fontSize: 14.5, color: T.ink, fontWeight: mine ? 700 : 400,
+          fontFamily: FCE.font, fontSize: 14.5, color: FCE.navy, fontWeight: mine ? 700 : 500,
           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
         }}>{r.name}</div>
-        <div style={{ fontFamily: T.fontDisplay, fontSize: 11, color: T.muted }}>
+        <div style={{ fontFamily: FCE.font, fontSize: 11.5, color: FCE.gray, marginTop: 1 }}>
           {r.level} · {r.played} турн.
-          {prize && <span style={{ color: BLUE, fontWeight: 700 }}> · {prize}</span>}
+          {prize && <span style={{ color: FCE.blue, fontWeight: 600 }}> · {prize}</span>}
           {!prize && !r.fce_verified && r.place !== null && r.place <= 12 && (
-            <span style={{ color: T.loss }}> · без регистрации приз уходит дальше</span>
+            <span style={{ color: FCE.loss }}> · без регистрации приз уходит дальше</span>
           )}
         </div>
       </div>
       <div style={{
-        fontFamily: T.fontDisplay, fontSize: 13, fontWeight: 700,
-        color: r.rate >= 0 ? BLUE : T.loss, fontVariantNumeric: 'tabular-nums',
+        fontFamily: FCE.font, fontSize: 13, fontWeight: 700,
+        color: r.rate >= 0 ? FCE.blue : FCE.loss, fontVariantNumeric: 'tabular-nums',
       }}>{fmtRate(r.rate)}</div>
     </div>
   );
@@ -358,37 +378,39 @@ function MyVouchers({ list }: { list: FceVoucher[] }) {
   const active = live.filter((v) => v.state === 'active').length;
   const locked = live.length - active;
   return (
-    <div style={{
-      background: T.cream, border: `1px solid ${T.paperEdge}`, borderRadius: 12, padding: 14,
-    }}>
-      <div style={{
-        fontFamily: T.fontDisplay, fontSize: 10, fontWeight: 700,
-        letterSpacing: '0.18em', color: T.muted,
-      }}>МОИ БЕСПЛАТНЫЕ ИГРЫ</div>
-      <div style={{
-        marginTop: 6, fontFamily: T.fontSerif, fontSize: 22, fontWeight: 700,
-        color: active ? BLUE : T.muted,
-      }}>{live.length}</div>
-      <div style={{ marginTop: 2, fontFamily: T.fontSerif, fontSize: 13.5, color: T.ink2, lineHeight: 1.5 }}>
+    <div style={{ ...FCE.card, padding: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={S.eyebrow}>Мои бесплатные игры</div>
+          <div style={{
+            marginTop: 4, fontFamily: FCE.font, fontSize: 34, fontWeight: 700, lineHeight: 1.1,
+            color: active ? FCE.blue : FCE.gray,
+          }}>{live.length}</div>
+        </div>
+        <img src={FCE_ART.thumbs} alt="" aria-hidden style={{
+          width: 60, height: 60, borderRadius: 14, objectFit: 'cover', flexShrink: 0,
+        }} />
+      </div>
+      <div style={{ ...S.muted, fontSize: 13, marginTop: 6 }}>
         {locked > 0
           ? `${locked} из них откроется после регистрации на fce.global. Оплату игры подтверждает организатор.`
           : 'Скажи организатору перед игрой — он спишет её с твоего счёта.'}
       </div>
-      <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
         {live.slice(0, 5).map((v) => (
           <div key={v.id} style={{
-            display: 'flex', alignItems: 'center', gap: 8,
-            fontFamily: T.fontDisplay, fontSize: 12.5, color: T.ink,
+            display: 'flex', alignItems: 'center', gap: 10,
+            fontFamily: FCE.font, fontSize: 13, color: FCE.navy,
           }}>
             <span style={{
-              width: 7, height: 7, borderRadius: 999, flexShrink: 0,
-              background: v.state === 'active' ? BLUE : T.paperEdge,
+              width: 8, height: 8, borderRadius: 999, flexShrink: 0,
+              background: v.state === 'active' ? FCE.blue : FCE.line,
             }} />
             <span style={{
               flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden',
-              textOverflow: 'ellipsis', color: v.state === 'active' ? T.ink : T.muted,
+              textOverflow: 'ellipsis', color: v.state === 'active' ? FCE.navy : FCE.gray,
             }}>{v.tournament ?? 'турнир'}</span>
-            <span style={{ color: T.muted, fontSize: 11.5 }}>до {v.expires_at}</span>
+            <span style={{ color: FCE.gray, fontSize: 12 }}>до {v.expires_at}</span>
           </div>
         ))}
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TabBar } from './components/TabBar';
 import { TournamentSwitcher } from './components/TournamentSwitcher';
+import { FCE, FCE_ART } from './lib/fceBrand';
 import { FceMark } from './components/FceBadge';
 import { HomeScreen } from './screens/HomeScreen';
 import { PlayersScreen } from './screens/PlayersScreen';
@@ -255,20 +256,27 @@ export default function App() {
             club (Roman, 2026-11-25). */}
         {showTabBar && (
           <button onClick={() => push({ name: 'fceCup' })} style={{
-            display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-            background: '#091a38', border: 'none', borderTop: '1px solid #16294a',
-            padding: '11px 16px', cursor: 'pointer', textAlign: 'left',
+            position: 'relative', overflow: 'hidden',
+            display: 'flex', alignItems: 'center', gap: 10, width: '100%',
+            background: `${FCE.ground} url(${FCE_ART.wave}) center 70% / cover no-repeat`,
+            border: 'none', borderTop: `1px solid ${FCE.line}`,
+            padding: '9px 14px', cursor: 'pointer', textAlign: 'left', fontFamily: FCE.font,
           }}>
-            <FceMark size={24} />
+            <FceMark size={26} />
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontFamily: T.fontSerif, fontSize: 14.5,
-                             fontWeight: 700, color: '#fff' }}>Кубок FCE</span>
+              <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: FCE.navy }}>
+                Кубок FCE
+              </span>
               <span style={{
-                display: 'block', fontFamily: T.fontSerif, fontSize: 12, color: '#b9c7de',
+                display: 'block', fontSize: 12, color: FCE.gray, marginTop: 1,
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-              }}>Бесплатные игры и iPhone 18 Pro за прорыв квартала</span>
+              }}>Бесплатные игры и 3 × iPhone 18 Pro</span>
             </span>
-            <span style={{ color: '#8aa0c4', fontSize: 15, lineHeight: 1 }}>›</span>
+            <span style={{
+              flexShrink: 0, background: FCE.blue, color: FCE.white, borderRadius: 999,
+              padding: '6px 12px', fontSize: 12, fontWeight: 600,
+              boxShadow: '0 4px 12px rgba(36, 104, 255, 0.25)',
+            }}>Подробнее</span>
           </button>
         )}
         {showTabBar && (

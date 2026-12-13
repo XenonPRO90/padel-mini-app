@@ -3,6 +3,7 @@ import { useFceAdmin, useFceImport, useFceResolve, useFceStandings,
          useFceSnapshot, useFceVouchers, useRedeemVoucher,
          useBackfillVouchers, type FcePendingRow, type FceVoucher } from '../api/fce';
 import { T } from '../lib/tokens';
+import { FCE } from '../lib/fceBrand';
 import { useT } from '../lib/i18n';
 
 // Where the sponsor's daily export is turned into badges.
@@ -11,7 +12,7 @@ import { useT } from '../lib/i18n';
 // matches exactly. What is left — people who never filled the field in, or
 // mistyped it — lands here with the likeliest players under each row, so the
 // decision is one tap and not a search.
-const BLUE = '#1e78f0';
+const BLUE = FCE.blue;
 
 function tgConfirm(message: string): Promise<boolean> {
   const tg = window.Telegram?.WebApp;
@@ -282,7 +283,7 @@ function PendingCard({ row, busy, onPick }: {
 function Stat({ n, label, accent }: { n: number; label: string; accent?: boolean }) {
   return (
     <div style={{
-      flex: 1, background: accent ? '#e8f0fe' : T.cream, borderRadius: 10,
+      flex: 1, background: accent ? FCE.ice : T.cream, borderRadius: 10,
       border: `1px solid ${accent ? `${BLUE}44` : T.paperEdge}`, padding: '10px 6px',
       textAlign: 'center',
     }}>

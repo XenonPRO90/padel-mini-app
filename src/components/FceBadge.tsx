@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { FCE } from '../lib/fceBrand';
 
 // The sponsor's own artwork, lifted from the file FCE supplied — the mark's
 // geometry and the lettering of the wordmark are theirs, not a redraw and not
@@ -12,7 +13,7 @@ import { useId } from 'react';
 // Gradient ids must not collide when several instances share a page, so each
 // instance mints its own.
 
-const NAVY = '#080d25';
+const NAVY = FCE.navy;
 
 /** The three letters, at their own proportions (≈2.46 : 1). */
 export function FceWordmark({ height = 11, color = NAVY }: { height?: number; color?: string }) {
@@ -72,8 +73,8 @@ export function FceBadge({ height = 11, tone = 'light' }: {
       title="FCE verified"
       style={{
         display: 'inline-flex', alignItems: 'center', flexShrink: 0,
-        background: dark ? 'rgba(255,255,255,0.12)' : '#e8f0fe',
-        border: `1px solid ${dark ? 'rgba(255,255,255,0.22)' : '#1e78f044'}`,
+        background: dark ? 'rgba(255,255,255,0.12)' : FCE.ice,
+        border: `1px solid ${dark ? 'rgba(255,255,255,0.22)' : `${FCE.blue}40`}`,
         borderRadius: 999, padding: `${Math.round(height * 0.36)}px ${Math.round(height * 0.62)}px`,
       }}
     >
