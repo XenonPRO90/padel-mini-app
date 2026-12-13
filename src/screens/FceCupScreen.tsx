@@ -99,7 +99,7 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
               </div>
               <div style={{ ...S.body, marginTop: 6 }}>
                 Регистрация подтверждена: ты в зачёте, и у тебя $1 000 обмена
-                без комиссии на fce.global.
+                без комиссии в FCE.
               </div>
               {player?.fce_email && (
                 <div style={{ ...S.muted, marginTop: 4 }}>{player.fce_email}</div>
@@ -112,7 +112,7 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={S.eyebrow}>Как участвовать</div>
                 <div style={{ ...S.h3, marginTop: 6 }}>
-                  Зарегистрируйся на fce.global и пройди верификацию
+                  Зарегистрируйся в FCE по кнопке ниже и пройди верификацию
                 </div>
               </div>
               <img src={FCE_ART.kyc} alt="" aria-hidden style={{
@@ -131,7 +131,7 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
                 fontFamily: FCE.font, fontSize: 15, fontWeight: 600,
                 boxShadow: '0 6px 16px rgba(36, 104, 255, 0.28)',
               }}
-            >Зарегистрироваться на fce.global</button>
+            >Зарегистрироваться в FCE</button>
             <div style={{ ...S.muted, marginTop: 8, textAlign: 'center' }}>
               По этой ссылке начисляется $1 000 обмена без комиссии
             </div>
@@ -147,7 +147,7 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
               <input
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="почта на fce.global"
+                placeholder="почта, указанная в FCE"
                 inputMode="email"
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -411,7 +411,7 @@ function MyVouchers({ list }: { list: FceVoucher[] }) {
       </div>
       <div style={{ ...S.muted, fontSize: 13, marginTop: 6 }}>
         {locked > 0
-          ? `${locked} из них откроется после регистрации на fce.global. Оплату игры подтверждает организатор.`
+          ? `${locked} из них откроется после регистрации в FCE. Оплату игры подтверждает организатор.`
           : 'Скажи организатору перед игрой — он спишет её с твоего счёта.'}
       </div>
       <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
