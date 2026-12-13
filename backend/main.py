@@ -449,9 +449,9 @@ async def fce_admin_unverify(body: FceUnverifyBody, admin=Depends(get_full_admin
 
 class FceSnapshotBody(BaseModel):
     # The programme's first quarter, agreed with FCE: 1 Dec 2026 — 28 Feb 2027.
-    code: str = "2026-Q4"
-    start_date: str = "2026-12-01"
-    end_date: str = "2027-02-28"
+    code: str = "2026-12"
+    start_date: str = "2026-12-15"
+    end_date: str = "2027-03-15"
 
 
 @app.post("/api/admin/fce/snapshot")

@@ -4221,6 +4221,10 @@ async def fce_stats() -> dict:
 #   * attendance is the gate instead: 10 tournaments in the quarter, and 3
 #     before it opened, which also shuts out a rating still calibrating and the
 #     "enter me a level lower" route to a prize.
+# The club plays in Dubai while the server stamps UTC: a tournament set up the
+# evening before is stored under the previous date. Every quarter and programme
+# date is compared in club time.
+FCE_LOCAL = "+4 hours"
 FCE_MIN_TOURNAMENTS = 10      # in the quarter — roughly once a week
 FCE_MIN_BEFORE = 3            # before it opened — the rating must be settled
 FCE_PRIZES = [("iphone", 3), ("kit", 7)]   # places 1-3, then 4-10
@@ -4275,11 +4279,11 @@ async def fce_standings(code: str | None = None) -> dict:
                       (SELECT COUNT(*) FROM elo_history h
                          JOIN tournaments t ON t.id = h.tournament_id
                         WHERE h.player_id = s.player_id
-                          AND date(t.created_at) >= date(?)
-                          AND date(t.created_at) <= date(?)) AS played
+                          AND date(t.created_at, ?) >= date(?)
+                          AND date(t.created_at, ?) <= date(?)) AS played
                FROM fce_snapshots s JOIN players p ON p.id = s.player_id
                WHERE s.code = ? AND p.rating_excluded = 0""",
-            (q["start_date"], q["end_date"], q["code"]))
+            (FCE_LOCAL, q["start_date"], FCE_LOCAL, q["end_date"], q["code"]))
         rows = [row_to_dict(r) for r in await cur.fetchall()]
 
     out = []
@@ -4337,6 +4341,13 @@ async def fce_issue_vouchers(tid: int) -> dict:
     t = await get_tournament(tid)
     if not t or t.get("status") != "finished" or t.get("mode") == "casual":
         return {"issued": 0, "skipped": "не завершённый турнир"}
+    from .config import FCE_VOUCHERS_FROM
+    async with conn() as db:
+        cur = await db.execute("SELECT date(created_at, ?) FROM tournaments WHERE id=?",
+                               (FCE_LOCAL, tid))
+        day = (await cur.fetchone())[0]
+    if FCE_VOUCHERS_FROM and day < FCE_VOUCHERS_FROM:
+        return {"issued": 0, "skipped": f"турнир до старта программы ({FCE_VOUCHERS_FROM})"}
     rows = await _ranked_standings(t)
     winners = [pid for r in rows if r.get("place") == 1
                for pid in (r.get("player_ids") or []) if pid]
