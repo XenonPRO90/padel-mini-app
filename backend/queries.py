@@ -4445,7 +4445,7 @@ async def fce_redeem_voucher(voucher_id: int, admin_tg: int | None, note: str | 
             raise ValueError({
                 "redeemed": "Ваучер уже погашен",
                 "expired": "Срок ваучера истёк",
-                "locked": "Игрок ещё не зарегистрировался на fce.global",
+                "locked": "Игрок ещё не зарегистрировался в FCE",
             }.get(state, "Ваучер недоступен"))
         await db.execute(
             "UPDATE fce_vouchers SET redeemed_at=datetime('now'), redeemed_by=?, "
