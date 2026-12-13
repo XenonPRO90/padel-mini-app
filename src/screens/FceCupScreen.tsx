@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMe } from '../api/me';
 import { useSetMyFceEmail, useFceStandings, useMyVouchers,
-         type FceStandingRow, type FceVoucher } from '../api/fce';
+         type FceStandingRow, type FceVoucher, FCE_QUARTER } from '../api/fce';
 import { FceBadge } from '../components/FceBadge';
 import { FCE, FCE_ART } from '../lib/fceBrand';
 import { useT } from '../lib/i18n';
@@ -195,7 +195,7 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
             </Prize>
             <Prize art={FCE_ART.shieldWallet} n="03" head="Кто допущен">
               Минимум 10 турниров за квартал и не меньше 3 турниров до его начала.
-              Квартал идёт с 1 декабря по 28 февраля.
+              Квартал идёт {FCE_QUARTER.label}.
             </Prize>
           </div>
         </div>

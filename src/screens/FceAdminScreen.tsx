@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useFceAdmin, useFceImport, useFceResolve, useFceStandings,
+import { useFceAdmin, useFceImport, useFceResolve, useFceStandings, FCE_QUARTER,
          useFceSnapshot, useFceVouchers, useRedeemVoucher,
          useBackfillVouchers, type FcePendingRow, type FceVoucher } from '../api/fce';
 import { T } from '../lib/tokens';
@@ -93,14 +93,15 @@ export function FceAdminScreen({ onBack }: { onBack: () => void }) {
           )}
           <button
             onClick={async () => {
-              const again = !!standings?.quarter;
+              const again = standings?.quarter?.code === FCE_QUARTER.code;
               const msg = again
                 ? 'Снапшот уже снят. Снять заново? Стартовые рейтинги всех игроков будут перезаписаны текущими, и зачёт начнётся заново.'
-                : 'Зафиксировать текущие рейтинги как стартовые для квартала 1 декабря — 28 февраля?';
+                : `Зафиксировать текущие рейтинги как стартовые для квартала ${FCE_QUARTER.label}?`;
               if (!(await tgConfirm(msg))) return;
               try {
                 const r = await snapshot.mutateAsync({
-                  code: '2026-Q4', start_date: '2026-12-01', end_date: '2027-02-28' });
+                  code: FCE_QUARTER.code, start_date: FCE_QUARTER.start_date,
+                  end_date: FCE_QUARTER.end_date });
                 alert(`Снапшот снят: ${r.players} игроков`);
               } catch (e) { alert((e as Error).message); }
             }}
