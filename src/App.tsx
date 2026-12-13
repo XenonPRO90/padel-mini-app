@@ -253,33 +253,7 @@ export default function App() {
             slim band above the tab bar, present on every home tab. It costs
             one line of height and never a tab slot — the bar belongs to the
             club (Roman, 2026-11-25). */}
-        {showTabBar && (
-          <button onClick={() => push({ name: 'fceCup' })} style={{
-            position: 'relative', overflow: 'hidden',
-            display: 'flex', alignItems: 'center', gap: 10, width: '100%',
-            background: `${FCE.ground} url(${FCE_ART.wave}) center 70% / cover no-repeat`,
-            border: 'none', borderTop: `1px solid ${FCE.line}`,
-            padding: '9px 14px', cursor: 'pointer', textAlign: 'left', fontFamily: FCE.font,
-          }}>
-            <img src={FCE_ART.iphoneTight} alt="" aria-hidden style={{
-              width: 30, height: 42, objectFit: 'cover', borderRadius: 6, flexShrink: 0,
-            }} />
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: FCE.navy }}>
-                Кубок FCE
-              </span>
-              <span style={{
-                display: 'block', fontSize: 12, color: FCE.gray, marginTop: 1,
-                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-              }}>Бесплатные игры и 3 × iPhone 18 Pro</span>
-            </span>
-            <span style={{
-              flexShrink: 0, background: FCE.blue, color: FCE.white, borderRadius: 999,
-              padding: '6px 12px', fontSize: 12, fontWeight: 600,
-              boxShadow: '0 4px 12px rgba(36, 104, 255, 0.25)',
-            }}>Подробнее</span>
-          </button>
-        )}
+        {showTabBar && <FceStrip onOpen={() => push({ name: 'fceCup' })} />}
         {showTabBar && (
           <TabBar
             active={tab}
@@ -355,5 +329,39 @@ function MyCabinet({ onBack, onOpenTournament, onEdit }: {
       onEdit={() => onEdit(me.player!)}
       onOpenTournament={onOpenTournament}
     />
+  );
+}
+
+
+/** The sponsor's strip above the tab bar — shown only where the cup is on. */
+function FceStrip({ onOpen }: { onOpen: () => void }) {
+  const { data: me } = useMe();
+  if (!me?.features?.fce_cup) return null;
+  return (
+    <button onClick={onOpen} style={{
+      position: 'relative', overflow: 'hidden',
+      display: 'flex', alignItems: 'center', gap: 10, width: '100%',
+      background: `${FCE.ground} url(${FCE_ART.wave}) center 70% / cover no-repeat`,
+      border: 'none', borderTop: `1px solid ${FCE.line}`,
+      padding: '9px 14px', cursor: 'pointer', textAlign: 'left', fontFamily: FCE.font,
+    }}>
+      <img src={FCE_ART.iphoneTight} alt="" aria-hidden style={{
+        width: 30, height: 42, objectFit: 'cover', borderRadius: 6, flexShrink: 0,
+      }} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: FCE.navy }}>
+          Кубок FCE
+        </span>
+        <span style={{
+          display: 'block', fontSize: 12, color: FCE.gray, marginTop: 1,
+          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+        }}>Бесплатные игры и 3 × iPhone 18 Pro</span>
+      </span>
+      <span style={{
+        flexShrink: 0, background: FCE.blue, color: FCE.white, borderRadius: 999,
+        padding: '6px 12px', fontSize: 12, fontWeight: 600,
+        boxShadow: '0 4px 12px rgba(36, 104, 255, 0.25)',
+      }}>Подробнее</span>
+    </button>
   );
 }

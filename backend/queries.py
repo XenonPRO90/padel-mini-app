@@ -4341,7 +4341,9 @@ async def fce_issue_vouchers(tid: int) -> dict:
     t = await get_tournament(tid)
     if not t or t.get("status") != "finished" or t.get("mode") == "casual":
         return {"issued": 0, "skipped": "не завершённый турнир"}
-    from .config import FCE_VOUCHERS_FROM
+    from .config import FCE_VOUCHERS_FROM, FCE_CUP
+    if not FCE_CUP:
+        return {"issued": 0, "skipped": "кубок FCE выключен"}
     async with conn() as db:
         cur = await db.execute("SELECT date(created_at, ?) FROM tournaments WHERE id=?",
                                (FCE_LOCAL, tid))

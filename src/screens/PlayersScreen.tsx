@@ -59,7 +59,7 @@ export function PlayersScreen({ onOpenPlayer, onAddPlayer, onOpenRequests, onOpe
             fontFamily: T.fontDisplay, fontSize: 12, fontWeight: 600, letterSpacing: 1,
           }}>{t('admins.title')}</button>
         )}
-        {isFullAdmin && onOpenFce && (
+        {isFullAdmin && onOpenFce && me?.features?.fce_cup && (
           <button onClick={onOpenFce} style={{
             background: 'transparent', color: '#1e78f0', border: '1px solid #1e78f0',
             borderRadius: 999, padding: '8px 14px', cursor: 'pointer',
