@@ -46,11 +46,15 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
   const verified = !!player?.fce_verified;
   const [email, setEmail] = useState(player?.fce_email ?? '');
   const [err, setErr] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  // what the server holds; the save's own answer covers the gap before /me refetches
+  const declared = (save.data ? save.data.email : player?.fce_email) ?? null;
 
   const submit = async () => {
     setErr(null);
     try {
       await save.mutateAsync(email.trim() || null);
+      setEditing(false);
     } catch (e) {
       setErr((e as Error).message.replace(/^API \d+: /, '') || t('common.error'));
     }
@@ -138,6 +142,37 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
 
             <div style={{ height: 1, background: FCE.line, margin: '16px 0' }} />
 
+            {declared && !editing ? (
+              /* the address is in: say so plainly, so "Сохранить" never looks
+                 like it did nothing (Liza, 2026-12-22) */
+              <div style={{
+                padding: 14, borderRadius: 12, background: FCE.ice,
+                border: `1px solid ${FCE.line}`,
+              }}>
+                <div style={{ ...S.body, fontWeight: 600 }}>✓ Спасибо, почта получена</div>
+                <div style={{ ...S.body, marginTop: 6, fontSize: 13.5 }}>
+                  Как только увидим твою регистрацию и пройденную верификацию
+                  в FCE, включим тебя в зачёт — здесь появится отметка
+                  «Участвуешь».
+                </div>
+                <div style={{
+                  marginTop: 10, display: 'flex', alignItems: 'center', gap: 8,
+                  justifyContent: 'space-between',
+                }}>
+                  <span style={{ ...S.muted, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {declared}
+                  </span>
+                  <button
+                    onClick={() => { setEmail(declared); setEditing(true); }}
+                    style={{
+                      background: 'transparent', border: 'none', padding: 0,
+                      color: FCE.blue, fontFamily: FCE.font, fontSize: 13,
+                      fontWeight: 600, cursor: 'pointer', flexShrink: 0,
+                    }}
+                  >Изменить</button>
+                </div>
+              </div>
+            ) : (<>
             <div style={{ ...S.body, fontWeight: 600 }}>Уже зарегистрировался?</div>
             <div style={{ ...S.muted, marginTop: 2 }}>
               Впиши почту, на которую регистрировался, — по ней мы найдём тебя
@@ -170,6 +205,7 @@ export function FceCupScreen({ onBack }: { onBack: () => void }) {
               >{save.isPending ? '…' : 'Сохранить'}</button>
             </div>
             {err && <div style={{ ...S.muted, marginTop: 8, color: FCE.loss }}>{err}</div>}
+            </>)}
             <div style={{ ...S.muted, marginTop: 10, fontSize: 12 }}>
               Почту видит только администрация клуба — в клубе она не показывается.
             </div>
