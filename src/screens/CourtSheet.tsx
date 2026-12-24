@@ -14,20 +14,29 @@ interface Props {
   initialEditing?: boolean;
   // Score-based recording (groups8): enter games per team instead of tapping.
   scoreMode?: boolean;
+  // Mexicano: both scores always add up to this, so entering one side fills in
+  // the other, and an equal score is allowed.
+  totalPoints?: number | null;
 }
 
-export function CourtSheet({ match, onClose, initialEditing, scoreMode }: Props) {
+export function CourtSheet({ match, onClose, initialEditing, scoreMode, totalPoints }: Props) {
   const setWinner = useSetWinner();
   const setScore = useSetScore();
   const [editing, setEditing] = useState(initialEditing ?? match.winner === null);
   const [celebrate, setCelebrate] = useState<1 | 2 | null>(null);
-  const [s1, setS1] = useState(match.score1 ?? 0);
-  const [s2, setS2] = useState(match.score2 ?? 0);
+  const [s1, setS1] = useState(match.score1 ?? (totalPoints ? totalPoints / 2 : 0));
+  const [s2, setS2] = useState(match.score2 ?? (totalPoints ? totalPoints / 2 : 0));
 
   const winner = celebrate ?? match.winner;
+  const setSide = (side: 1 | 2, v: number) => {
+    const val = totalPoints ? Math.min(totalPoints, v) : v;
+    (side === 1 ? setS1 : setS2)(val);
+    if (totalPoints) (side === 1 ? setS2 : setS1)(totalPoints - val);
+  };
+  const drawBlocked = !totalPoints && s1 === s2;
 
   const onSaveScore = async () => {
-    if (s1 === s2) { alert('Счёт не может быть равным'); return; }
+    if (drawBlocked) { alert('Счёт не может быть равным'); return; }
     try {
       window.Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('medium');
     } catch { /* ignore */ }
@@ -112,21 +121,29 @@ export function CourtSheet({ match, onClose, initialEditing, scoreMode }: Props)
           <>
             <div style={{ flex: 1, padding: '16px 18px', overflowY: 'auto' }}>
               <div style={{ textAlign: 'center', marginBottom: 14 }}>
-                <ELabel>Счёт по геймам</ELabel>
+                <ELabel>{totalPoints ? `Очки · всего ${totalPoints}` : 'Счёт по геймам'}</ELabel>
               </div>
               <ScoreRow team={match.team1} value={s1} other={s2}
-                onChange={setS1} disabled={setScore.isPending} />
+                onChange={(v) => setSide(1, v)} disabled={setScore.isPending} />
               <div style={{ display: 'flex', alignItems: 'center', margin: '12px 0' }}>
                 <div style={{ flex: 1, height: 1, background: T.paperEdge }} />
                 <span style={{ fontFamily: T.fontSerif, fontStyle: 'italic', color: T.gold, padding: '0 14px', fontSize: 16 }}>vs</span>
                 <div style={{ flex: 1, height: 1, background: T.paperEdge }} />
               </div>
               <ScoreRow team={match.team2} value={s2} other={s1}
-                onChange={setS2} disabled={setScore.isPending} />
+                onChange={(v) => setSide(2, v)} disabled={setScore.isPending} />
+              {/* 24 rallies is a lot of taps — drag to the score, ± to correct */}
+              {!!totalPoints && (
+                <input type="range" min={0} max={totalPoints} step={1} value={s1}
+                  aria-label="Очки первой пары"
+                  onChange={(e) => setSide(1, Number(e.target.value))}
+                  disabled={setScore.isPending}
+                  style={{ width: '100%', marginTop: 18, accentColor: T.emerald }} />
+              )}
             </div>
             <div style={{ padding: '4px 18px 0' }}>
               <EBtn kind="primary" style={{ width: '100%' }}
-                disabled={setScore.isPending || s1 === s2}
+                disabled={setScore.isPending || drawBlocked}
                 onClick={onSaveScore}>
                 {setScore.isPending ? 'Сохранение…' : (match.winner !== null ? 'Обновить счёт' : 'Сохранить счёт')}
               </EBtn>

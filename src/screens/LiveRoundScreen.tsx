@@ -269,7 +269,7 @@ export function LiveRoundScreen({ onBack, onShareSchedule, onFinished, tid }: Pr
           rating counts how big the win was, and the players call the score out
           anyway (Liza, 2026-11-30). */}
       {openMatch && (
-        <CourtSheet match={openMatch} scoreMode onClose={() => setOpenMatch(null)} />
+        <CourtSheet match={openMatch} scoreMode totalPoints={t.match_points} onClose={() => setOpenMatch(null)} />
       )}
       {rosterOpen && (
         <RosterSheet

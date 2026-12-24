@@ -27,6 +27,7 @@ export function CourtCard({
 }: Props) {
   const winner = match.winner;
   const recorded = winner !== null;
+  const draw = winner === 0;
   const hasScore = match.score1 != null && match.score2 != null;
   return (
     <div onClick={editable ? undefined : onClick} style={{
@@ -84,7 +85,7 @@ export function CourtCard({
       }}>
         <TeamRow
           team={match.team1} baseSlot={1}
-          highlight={winner === 1} dim={recorded && winner !== 1}
+          highlight={winner === 1} dim={recorded && !draw && winner !== 1}
           editable={editable} selectedSlot={selectedSlot ?? null} onPlayerTap={onPlayerTap}
         />
         <div style={{ display: 'flex', alignItems: 'center', margin: '8px 0', gap: 8 }}>
@@ -96,7 +97,7 @@ export function CourtCard({
         </div>
         <TeamRow
           team={match.team2} baseSlot={3}
-          highlight={winner === 2} dim={recorded && winner !== 2}
+          highlight={winner === 2} dim={recorded && !draw && winner !== 2}
           editable={editable} selectedSlot={selectedSlot ?? null} onPlayerTap={onPlayerTap}
         />
 
@@ -109,7 +110,8 @@ export function CourtCard({
               color: T.gold, fontFamily: T.fontDisplay, fontSize: 10,
               fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase',
             }}>
-              {recorded ? `✎ Победитель · сейчас Team ${winner}` : '✎ Указать победителя'}
+              {draw ? `✎ Счёт · сейчас ничья ${match.score1}:${match.score2}`
+                : recorded ? `✎ Победитель · сейчас Team ${winner}` : '✎ Указать победителя'}
             </button>
           </div>
         ) : !recorded ? (
@@ -129,7 +131,9 @@ export function CourtCard({
               borderRadius: 999, padding: '3px 10px',
               fontFamily: T.fontDisplay, fontSize: 10, fontWeight: 600,
               letterSpacing: 1.5, textTransform: 'uppercase',
-            }}>{hasScore
+            }}>{draw
+              ? <>= Ничья <span style={{ opacity: 0.85 }}>{match.score1}:{match.score2}</span></>
+              : hasScore
               ? <>✓ Team {winner} <span style={{ opacity: 0.85 }}>{match.score1}:{match.score2}</span></>
               : <>✓ Team {winner} <span style={{ opacity: 0.75 }}>+{match.points}</span></>}</span>
           </div>

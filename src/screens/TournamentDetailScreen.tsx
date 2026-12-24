@@ -5,7 +5,7 @@ import { useMe } from '../api/me';
 import { useT } from '../lib/i18n';
 import { T } from '../lib/tokens';
 import { ELabel, EMedal, EPlace, EGoldFrame, EOrnRule } from '../lib/elegant';
-import type { Round, ScoredPair, ScoredPlayer, Tournament } from '../lib/types';
+import { modeLabel, type Round, type ScoredPair, type ScoredPlayer, type Tournament } from '../lib/types';
 
 interface Props {
   tid: number;
@@ -87,7 +87,7 @@ export function TournamentDetailScreen({ tid, onBack, onOpenRound }: Props) {
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 18px 18px' }}>
         <div style={{ textAlign: 'center', marginBottom: 16 }}>
-          <ELabel>{t.created_at?.slice(0, 10)} · {t.mode} · {rounds.length} rounds</ELabel>
+          <ELabel>{t.created_at?.slice(0, 10)} · {modeLabel(t.mode)} · {rounds.length} rounds</ELabel>
           <div style={{
             marginTop: 4, fontFamily: T.fontDisplay,
             fontSize: 22, fontWeight: 600, letterSpacing: 2, color: T.ink,

@@ -8,7 +8,7 @@ import { LevelBadge, SideBadge } from '../components/Badges';
 import { MainCTA } from '../components/MainCTA';
 import { Avatar } from './PlayersScreen';
 import { ELabel, EGoldFrame, EDivider } from '../lib/elegant';
-import type { Player } from '../lib/types';
+import type { Player, TournamentMode } from '../lib/types';
 
 // The wizard is admin-only and stays in English, like the rest of its steps.
 const ORDER_LABEL: Record<'keep' | 'random' | 'smart', string> = {
@@ -24,7 +24,11 @@ interface Props {
   onCreated?: (tid: number) => void;
 }
 
-type Mode = 'rotating' | 'fixed' | 'americano' | 'groups8';
+type Mode = TournamentMode;
+type PairBalance = 'court' | 'pair';
+const isMexicano = (m: Mode) => m === 'mexicano' || m === 'mexicano_fixed';
+// Pairs are the picks at adjacent places (1+2, 3+4, …) and stay together.
+const isPairMode = (m: Mode) => m !== 'rotating' && m !== 'mexicano';
 
 interface State {
   name: string;
@@ -36,6 +40,7 @@ interface State {
   court_points: Record<number, number>;
   court_labels: Record<number, string>;  // court_num -> display label (e.g. real court number)
   player_ids: number[];
+  pair_balance: PairBalance;  // rotating: equal teams or equal partners
   skip_7_8: boolean;  // groups8: don't play the 7th-8th place match
 }
 
@@ -69,6 +74,7 @@ export function WizardScreen({ onClose, onCreated }: Props) {
     name: `${BRAND_NAME} · ${dd}.${mm}`,
     num_courts: 4,
     mode: 'rotating',
+    pair_balance: 'court',
     initial_order: 'smart',
     initial_points: 1,
     start_round: 4,
@@ -80,12 +86,14 @@ export function WizardScreen({ onClose, onCreated }: Props) {
 
   const create = useCreateTournament();
 
-  // Americano & groups8 need only name / mode / order / players / confirm —
+  // Americano, Mexicano & groups8 need only name / mode / order / players / confirm —
   // points and court count are derived, so those steps are skipped.
-  const derivedMode = s.mode === 'americano' || s.mode === 'groups8';
+  const derivedMode = s.mode === 'americano' || s.mode === 'groups8' || isMexicano(s.mode);
   // Derived modes still play on courts (groups8: 4; americano: players/4) — let
   // the organizer set the real court numbers via a labels-only step (10).
-  const STEPS = derivedMode ? [1, 3, 4, 8, 10, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const STEPS = derivedMode ? [1, 3, 4, 8, 10, 9]
+    : s.mode === 'rotating' ? [1, 2, 3, 11, 4, 5, 6, 7, 8, 9]
+    : [1, 2, 3, 4, 5, 6, 7, 8, 9];
   const derivedCourts = s.mode === 'groups8' ? 4 : Math.max(1, Math.floor(s.player_ids.length / 4));
   const stepIdx = Math.max(0, STEPS.indexOf(step));
   const isLastStep = step === STEPS[STEPS.length - 1];
@@ -128,7 +136,8 @@ export function WizardScreen({ onClose, onCreated }: Props) {
   // groups8 needs exactly 16 (8 pairs); americano ≥ 4 pairs; else courts×4.
   const enoughForCourts = s.mode === 'groups8'
     ? s.player_ids.length === 16
-    : s.player_ids.length >= (s.mode === 'americano' ? 8 : s.num_courts * 4);
+    : s.player_ids.length >= (s.mode === 'mexicano' ? 4
+      : s.mode === 'americano' || s.mode === 'mexicano_fixed' ? 8 : s.num_courts * 4);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -137,8 +146,9 @@ export function WizardScreen({ onClose, onCreated }: Props) {
         {step === 1 && <StepName value={s.name} onChange={(v) => update('name', v)} />}
         {step === 2 && <StepCourts value={s.num_courts} onChange={(v) => update('num_courts', v)} />}
         {step === 3 && <StepMode value={s.mode} onChange={(v) => setS((prev) => ({
-          ...prev, mode: v, name: withFixMark(prev.name, v === 'fixed'),
+          ...prev, mode: v, name: withFixMark(prev.name, v === 'fixed' || v === 'mexicano_fixed'),
         }))} />}
+        {step === 11 && <StepBalance value={s.pair_balance} onChange={(v) => update('pair_balance', v)} />}
         {step === 4 && <StepOrder value={s.initial_order} onChange={(v) => update('initial_order', v)} />}
         {step === 5 && <StepNum
           title="Initial points per win"
@@ -175,7 +185,7 @@ export function WizardScreen({ onClose, onCreated }: Props) {
           onToggleSkip={(v) => update('skip_7_8', v)}
         />}
         {step === 9 && <StepConfirm s={s} cp={ensureCourtPoints(s.num_courts)} />}
-        {step === 9 && (s.mode === 'fixed' || s.mode === 'americano' || s.mode === 'groups8') && s.player_ids.length > 0 && (
+        {step === 9 && isPairMode(s.mode) && s.player_ids.length > 0 && (
           <PairsPreview playerIds={s.player_ids} />
         )}
       </div>
@@ -190,7 +200,7 @@ export function WizardScreen({ onClose, onCreated }: Props) {
           <ValidationBanner text={
             s.mode === 'groups8'
               ? `Нужно ровно 16 игроков (8 пар) — выбрано ${s.player_ids.length}`
-              : s.mode === 'americano'
+              : s.mode === 'americano' || s.mode === 'mexicano_fixed'
               ? 'Need at least 8 players (4 pairs)'
               : `Need at least ${s.num_courts * 4} players for ${s.num_courts} courts`
           } />
@@ -378,10 +388,42 @@ function StepMode({ value, onChange }: { value: Mode; onChange: (v: Mode) => voi
         onClick={() => onChange('americano')}
       />
       <CardChoice
+        active={value === 'mexicano'}
+        title="Mexicano · Rotating"
+        desc="24 points per match, 6 serves each. Every point counts for the player; after each round the table sets the courts: 1st + 4th vs 2nd + 3rd. You decide when to finish."
+        onClick={() => onChange('mexicano')}
+      />
+      <CardChoice
+        active={value === 'mexicano_fixed'}
+        title="Mexicano · Fixed Pairs"
+        desc="Same scoring, same partner all evening. Neighbours in the table play each other. You decide when to finish."
+        onClick={() => onChange('mexicano_fixed')}
+      />
+      <CardChoice
         active={value === 'groups8'}
         title="Mini Tournament · 8 teams"
         desc="Group stage + play-off. 16 players (8 pairs), 2 groups of 4, round-robin → bracket for places 1–8. Score by games."
         onClick={() => onChange('groups8')}
+      />
+    </>
+  );
+}
+
+function StepBalance({ value, onChange }: { value: PairBalance; onChange: (v: PairBalance) => void }) {
+  return (
+    <>
+      <StepTitle title="Balance" subtitle="How pairs are made on a court" />
+      <CardChoice
+        active={value === 'court'}
+        title="Court balance"
+        desc="Equal teams: C+/C vs C+/C."
+        onClick={() => onChange('court')}
+      />
+      <CardChoice
+        active={value === 'pair'}
+        title="Pair balance"
+        desc="Equal partners: C+/C+ vs C/C. Partners still change every round, so a pair that just played together is split."
+        onClick={() => onChange('pair')}
       />
     </>
   );
@@ -612,8 +654,7 @@ function StepPlayers({
   selected: number[];
   onChange: (v: number[]) => void;
 }) {
-  // Fixed pairs, americano and groups8 all pair adjacent picks; show pair UI.
-  const pairMode = mode === 'fixed' || mode === 'americano' || mode === 'groups8';
+  const pairMode = isPairMode(mode);
   const { data, isLoading } = useQuery<{ items: Player[] }>({
     queryKey: ['players'],
     queryFn: () => api('/api/players'),
@@ -756,6 +797,8 @@ function StepPlayers({
 function StepConfirm({ s, cp }: { s: State; cp: Record<number, number> }) {
   const modeLabel = s.mode === 'rotating' ? 'Rotating partners'
     : s.mode === 'americano' ? 'Team Americano'
+    : s.mode === 'mexicano' ? 'Mexicano · rotating'
+    : s.mode === 'mexicano_fixed' ? 'Mexicano · fixed pairs'
     : s.mode === 'groups8' ? 'Mini Tournament · 8 teams' : 'Fixed pairs';
   const summary: { label: string; value: string }[] = s.mode === 'groups8'
     ? [
@@ -766,6 +809,16 @@ function StepConfirm({ s, cp }: { s: State; cp: Record<number, number> }) {
         { label: 'Stage',   value: 'Round-robin → play-off for places 1–8' },
         { label: 'Scoring', value: 'By games' },
         { label: 'Players', value: `${s.player_ids.length} / 16` },
+      ]
+    : isMexicano(s.mode)
+    ? [
+        { label: 'Name',    value: s.name },
+        { label: 'Mode',    value: modeLabel },
+        { label: 'Order',   value: orderLabel(s.initial_order) },
+        { label: 'Courts',  value: String(Math.floor(s.player_ids.length / 4)) },
+        { label: 'Scoring', value: '24 points per match' },
+        { label: 'Rounds',  value: 'Until you finish' },
+        { label: 'Players', value: String(s.player_ids.length) },
       ]
     : s.mode === 'americano'
     ? [
@@ -782,6 +835,9 @@ function StepConfirm({ s, cp }: { s: State; cp: Record<number, number> }) {
         { label: 'Name',            value: s.name },
         { label: 'Courts',          value: String(s.num_courts) },
         { label: 'Mode',            value: modeLabel },
+        ...(s.mode === 'rotating'
+          ? [{ label: 'Balance', value: s.pair_balance === 'pair' ? 'Pair (C+/C+ vs C/C)' : 'Court (C+/C vs C+/C)' }]
+          : []),
         { label: 'Order',           value: orderLabel(s.initial_order) },
         { label: 'Initial points',  value: `${s.initial_points} pt` },
         { label: 'Start round',     value: `Round ${s.start_round}` },

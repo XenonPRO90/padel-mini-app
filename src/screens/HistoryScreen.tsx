@@ -7,7 +7,7 @@ import { ELabel, EMedal, EPlace, EBtn, EGoldFrame, EOrnRule } from '../lib/elega
 import { MonthLeaderboardPoster } from './MonthLeaderboardPoster';
 import { ShareTextModal } from '../components/ShareTextModal';
 import { useT, useLang, monthNameL } from '../lib/i18n';
-import type { HistoryItem, MonthlyLeaderboardResponse } from '../lib/types';
+import { modeLabel, type HistoryItem, type MonthlyLeaderboardResponse } from '../lib/types';
 
 interface HistoryScreenProps {
   onOpenTournament?: (tid: number) => void;
@@ -118,7 +118,7 @@ function TournamentsList({ onOpenTournament }: { onOpenTournament?: (tid: number
               <span style={{
                 fontFamily: T.fontSerif, fontStyle: 'italic',
                 fontSize: 12, color: T.muted,
-              }}>{it.players_count} guests · {it.mode}</span>
+              }}>{it.players_count} guests · {modeLabel(it.mode)}</span>
             </div>
             <div style={{
               fontFamily: T.fontDisplay, fontSize: 18, fontWeight: 600,

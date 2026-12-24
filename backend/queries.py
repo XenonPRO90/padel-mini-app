@@ -76,12 +76,32 @@ async def get_finished_tournaments():
         return rows_to_list(await cur.fetchall())
 
 
+# Fixed-pair modes score one row per PAIR, so a place belongs to two people
+# and their names are joined. Rotating scores individuals, so a shared place
+# is simply two rows carrying the same number (Roman, 2026-09-06).
+_PAIR_MODES = ("fixed", "americano", "groups8", "mexicano_fixed")
+
+# Mexicano (Liza, 2026-12-24): a match is exactly 24 rallies, six serves each,
+# so every court plays the same number and the points are comparable. A pair's
+# points are the rallies it won; after each round the table re-seeds the courts.
+# The organiser ends the tournament when they like. 12:12 is a legal result —
+# a draw is stored as winner = 0, which is "played, nobody won".
+_MEXICANO_MODES = ("mexicano", "mexicano_fixed")
+MEXICANO_POINTS = 24
+
+# Points for boards that add tournaments together. A Mexicano evening is worth
+# about a hundred points where the other formats give ten or fifteen, so there
+# it counts one point per win, the way Americano does.
+_BOARD_POINTS = ("CASE WHEN t.mode IN ('mexicano','mexicano_fixed') "
+                 "THEN s.wins ELSE s.points END")
+
+
 async def get_tournament_winner_pair(tid: int):
     """Top-1 pair (fixed-mode) or top-1 player (rotating-mode)."""
     t = await get_tournament(tid)
     if not t:
         return None
-    if t["mode"] == "fixed":
+    if t["mode"] in ("fixed", "mexicano_fixed"):
         async with conn() as db:
             cur = await db.execute(
                 """SELECT p1.name AS name_a, p2.name AS name_b
@@ -339,9 +359,9 @@ async def get_monthly_leaderboard(year: int, month: int) -> tuple[list, int]:
         # Aggregate scores by player. Each tournament contributes its scores
         # for participants; player meta (name/level/side) taken from players.
         cur = await db.execute(
-            """SELECT p.id AS player_id,
+            f"""SELECT p.id AS player_id,
                       p.name, p.level, p.side,
-                      COALESCE(SUM(s.points), 0) AS points,
+                      COALESCE(SUM({_BOARD_POINTS}), 0) AS points,
                       COALESCE(SUM(s.wins),   0) AS wins,
                       COALESCE(SUM(s.losses), 0) AS losses,
                       COUNT(DISTINCT t.id)       AS tournaments
@@ -688,12 +708,13 @@ async def get_racket_stats():
 async def get_player_stats(pid: int):
     async with conn() as db:
         cur = await db.execute(
-            """SELECT
-                  COUNT(DISTINCT tournament_id) AS tournaments,
-                  COALESCE(SUM(wins), 0)        AS total_wins,
-                  COALESCE(SUM(points), 0)      AS total_points,
-                  COALESCE(SUM(losses), 0)      AS total_losses
-               FROM scores WHERE player_id=?""",
+            f"""SELECT
+                  COUNT(DISTINCT s.tournament_id) AS tournaments,
+                  COALESCE(SUM(s.wins), 0)        AS total_wins,
+                  COALESCE(SUM({_BOARD_POINTS}), 0) AS total_points,
+                  COALESCE(SUM(s.losses), 0)      AS total_losses
+               FROM scores s JOIN tournaments t ON t.id=s.tournament_id
+               WHERE s.player_id=?""",
             (pid,),
         )
         return row_to_dict(await cur.fetchone()) or {
@@ -711,7 +732,7 @@ async def _player_matches_derived(db, pid: int):
            FROM matches m
            JOIN rounds r ON r.id=m.round_id
            JOIN tournaments t ON t.id=r.tournament_id
-           WHERE ? IN (m.p1, m.p2, m.p3, m.p4) AND m.winner IS NOT NULL
+           WHERE ? IN (m.p1, m.p2, m.p3, m.p4) AND m.winner IN (1, 2)
            ORDER BY t.created_at, t.id, r.round_num, m.court_num""",
         (pid,),
     )
@@ -959,13 +980,15 @@ async def get_player_profile(pid: int):
     ]
 
     # Same rule as the club leaderboard: a level is trusted only after
-    # ELO_CAL_TOURNAMENTS tournaments, regardless of the admin's verified flag.
+    # ELO_VALID_TOURNAMENTS tournaments, regardless of the admin's verified flag.
     async with conn() as db:
         validating = await is_validating(db, pid)
+        inactive = await is_inactive(db, pid)
 
     return {
         "player": player,
         "validating": validating,
+        "inactive": inactive,
         "elo_level": (elo_to_level(player["elo"]) if player.get("elo") is not None else None),
         "stats": {
             "tournaments": tournaments_all,
@@ -1023,9 +1046,9 @@ async def get_club_leaderboard(period: str = "all", by: str = "points"):
     async with conn() as db:
         if period == "month":
             cur = await db.execute(
-                """SELECT s.player_id AS pid, p.name, p.level, p.photo_url,
+                f"""SELECT s.player_id AS pid, p.name, p.level, p.photo_url,
                           COALESCE(p.fce_verified,0) AS fce_verified,
-                          SUM(s.points) AS pts, SUM(s.wins) AS w, SUM(s.losses) AS l,
+                          SUM({_BOARD_POINTS}) AS pts, SUM(s.wins) AS w, SUM(s.losses) AS l,
                           COUNT(DISTINCT s.tournament_id) AS tours
                    FROM scores s JOIN tournaments t ON t.id=s.tournament_id
                    JOIN players p ON p.id=s.player_id
@@ -1036,11 +1059,12 @@ async def get_club_leaderboard(period: str = "all", by: str = "points"):
             )
         else:
             cur = await db.execute(
-                """SELECT s.player_id AS pid, p.name, p.level, p.photo_url,
+                f"""SELECT s.player_id AS pid, p.name, p.level, p.photo_url,
                           COALESCE(p.fce_verified,0) AS fce_verified,
-                          SUM(s.points) AS pts, SUM(s.wins) AS w, SUM(s.losses) AS l,
+                          SUM({_BOARD_POINTS}) AS pts, SUM(s.wins) AS w, SUM(s.losses) AS l,
                           COUNT(DISTINCT s.tournament_id) AS tours
-                   FROM scores s JOIN players p ON p.id=s.player_id
+                   FROM scores s JOIN tournaments t ON t.id=s.tournament_id
+                   JOIN players p ON p.id=s.player_id
                    WHERE p.rating_excluded = 0
                    GROUP BY s.player_id"""
             )
@@ -1063,18 +1087,25 @@ async def get_club_leaderboard(period: str = "all", by: str = "points"):
     return out
 
 
+_LAST_PLAYED = """date(COALESCE(
+    (SELECT MAX(lt.created_at) FROM elo_history lh
+       JOIN tournaments lt ON lt.id = lh.tournament_id
+      WHERE lh.player_id = p.id), p.created_at))"""
+
+
 async def get_elo_leaderboard():
-    """Club ranking by live ELO. Excludes the coach (rating_excluded). Returns
-    name, level, elo, implied level (nearest), verified, games, win_rate."""
+    """Club ranking by live ELO. Excludes the coach (rating_excluded) and anyone
+    who has not played for ELO_INACTIVE_AFTER. Returns name, level, elo, implied level (nearest), verified, games, win_rate."""
     async with conn() as db:
         cur = await db.execute(
-            """SELECT p.id AS pid, p.name, p.level, p.photo_url, p.elo, p.verified,
+            f"""SELECT p.id AS pid, p.name, p.level, p.photo_url, p.elo, p.verified,
                       p.elo_games, COALESCE(p.fce_verified, 0) AS fce_verified,
                       (SELECT COUNT(*) FROM elo_history h WHERE h.player_id = p.id) AS rated_t,
                       COALESCE(SUM(s.wins), 0) AS w, COALESCE(SUM(s.losses), 0) AS l
                FROM players p LEFT JOIN scores s ON s.player_id = p.id
                WHERE p.elo IS NOT NULL AND p.rating_excluded = 0
-               GROUP BY p.id""")
+                 AND {_LAST_PLAYED} >= date('now', ?)
+               GROUP BY p.id""", (ELO_INACTIVE_AFTER,))
         rows = await cur.fetchall()
     out = []
     for r in rows:
@@ -1085,7 +1116,7 @@ async def get_elo_leaderboard():
             "fce_verified": bool(r["fce_verified"]),
             "elo_level": elo_to_level(r["elo"]), "verified": bool(r["verified"]),
             "elo_games": r["elo_games"], "tournaments": r["rated_t"],
-            "validating": r["rated_t"] < ELO_CAL_TOURNAMENTS,
+            "validating": r["rated_t"] < ELO_VALID_TOURNAMENTS,
             "games": g, "win_rate": round(r["w"] / g, 3) if g else 0.0,
         })
     # players still on validation (too few rated games) sink to the bottom
@@ -1123,7 +1154,7 @@ async def get_club_rating(min_games: int = 1):
             """SELECT m.p1, m.p2, m.p3, m.p4, m.winner, t.created_at, t.mode
                FROM matches m JOIN rounds r ON r.id=m.round_id
                JOIN tournaments t ON t.id=r.tournament_id
-               WHERE m.winner IS NOT NULL""")
+               WHERE m.winner IN (1, 2)""")
         matches = await cur.fetchall()
         cur = await db.execute(
             """SELECT s.tournament_id AS tid, s.player_id AS pid, s.points, s.wins
@@ -1226,7 +1257,7 @@ async def get_club_pairs(min_games: int = 6, limit: int = 20):
     """Best duos club-wide by win-rate (teammates in any match), min games."""
     async with conn() as db:
         cur = await db.execute(
-            "SELECT m.p1, m.p2, m.p3, m.p4, m.winner FROM matches m WHERE m.winner IS NOT NULL"
+            "SELECT m.p1, m.p2, m.p3, m.p4, m.winner FROM matches m WHERE m.winner IN (1, 2)"
         )
         rows = await cur.fetchall()
         excluded = await _excluded_ids(db)
@@ -1259,8 +1290,9 @@ async def get_club_records():
     async with conn() as db:
         excluded = await _excluded_ids(db)
         cur = await db.execute(
-            "SELECT s.player_id AS pid, p.name, SUM(s.points) AS pts, SUM(s.wins) AS w "
-            "FROM scores s JOIN players p ON p.id=s.player_id "
+            f"SELECT s.player_id AS pid, p.name, SUM({_BOARD_POINTS}) AS pts, SUM(s.wins) AS w "
+            "FROM scores s JOIN tournaments t ON t.id=s.tournament_id "
+            "JOIN players p ON p.id=s.player_id "
             "WHERE p.rating_excluded = 0 GROUP BY s.player_id"
         )
         agg = rows_to_list(await cur.fetchall())
@@ -1276,7 +1308,7 @@ async def get_club_records():
         cur = await db.execute(
             "SELECT m.p1, m.p2, m.p3, m.p4, m.winner FROM matches m "
             "JOIN rounds r ON r.id=m.round_id JOIN tournaments t ON t.id=r.tournament_id "
-            "WHERE m.winner IS NOT NULL ORDER BY t.created_at, t.id, r.round_num, m.court_num"
+            "WHERE m.winner IN (1, 2) ORDER BY t.created_at, t.id, r.round_num, m.court_num"
         )
         mrows = await cur.fetchall()
         cur = await db.execute(
@@ -1477,9 +1509,11 @@ async def _recompute_scores(db, tid: int):
     Single source of truth used after any result/roster edit so points/wins/
     losses can never drift. Winners of a court get that court's points (or
     `initial_points` for rounds before `start_round`); losers get a loss.
+    In Mexicano both sides get the rallies they won, and a draw is neither a
+    win nor a loss.
     Operates inside the caller's open transaction (`db`)."""
     cur = await db.execute(
-        "SELECT start_round, initial_points FROM tournaments WHERE id=?", (tid,)
+        "SELECT mode, start_round, initial_points FROM tournaments WHERE id=?", (tid,)
     )
     t = await cur.fetchone()
     start_round, initial_points = t["start_round"], t["initial_points"]
@@ -1490,7 +1524,7 @@ async def _recompute_scores(db, tid: int):
     court_pts = {r["court_num"]: r["points"] for r in await cur.fetchall()}
 
     cur = await db.execute(
-        """SELECT m.p1, m.p2, m.p3, m.p4, m.winner, m.court_num, r.round_num
+        """SELECT m.p1, m.p2, m.p3, m.p4, m.winner, m.score1, m.score2, m.court_num, r.round_num
            FROM matches m JOIN rounds r ON r.id=m.round_id
            WHERE r.tournament_id=?""",
         (tid,),
@@ -1498,6 +1532,15 @@ async def _recompute_scores(db, tid: int):
     agg = {}  # player_id -> [points, wins, losses]
     for m in await cur.fetchall():
         if m["winner"] is None:
+            continue
+        if t["mode"] in _MEXICANO_MODES:
+            for side, team, pts in ((1, (m["p1"], m["p2"]), m["score1"] or 0),
+                                    (2, (m["p3"], m["p4"]), m["score2"] or 0)):
+                for pid in team:
+                    a = agg.setdefault(pid, [0, 0, 0])
+                    a[0] += pts
+                    if m["winner"]:
+                        a[1 if m["winner"] == side else 2] += 1
             continue
         if m["round_num"] >= start_round:
             pts = court_pts.get(m["court_num"], initial_points)
@@ -1556,14 +1599,17 @@ async def record_match_winner(match_id: int, winner: int):
         await db.execute("BEGIN")
         try:
             cur = await db.execute(
-                """SELECT r.tournament_id
+                """SELECT r.tournament_id, t.mode
                    FROM matches m JOIN rounds r ON r.id=m.round_id
+                   JOIN tournaments t ON t.id=r.tournament_id
                    WHERE m.id=?""",
                 (match_id,),
             )
             row = await cur.fetchone()
             if not row:
                 raise ValueError("Match not found")
+            if row["mode"] in _MEXICANO_MODES:
+                raise ValueError("В мексикано нужен счёт, а не только победитель")
             tid = row["tournament_id"]
 
             await db.execute("UPDATE matches SET winner=? WHERE id=?", (winner, match_id))
@@ -1581,21 +1627,27 @@ async def record_match_score(match_id: int, score1: int, score2: int):
     derives the winner from them, then recomputes the tournament's scores."""
     if score1 < 0 or score2 < 0:
         raise ValueError("Счёт не может быть отрицательным")
-    if score1 == score2:
-        raise ValueError("Счёт не может быть равным — нужен победитель")
-    winner = 1 if score1 > score2 else 2
+    winner = 1 if score1 > score2 else 2 if score2 > score1 else 0
 
     async with conn() as db:
         await db.execute("BEGIN")
         try:
             cur = await db.execute(
-                """SELECT r.tournament_id FROM matches m JOIN rounds r ON r.id=m.round_id
+                """SELECT r.tournament_id, t.mode FROM matches m
+                   JOIN rounds r ON r.id=m.round_id
+                   JOIN tournaments t ON t.id=r.tournament_id
                    WHERE m.id=?""",
                 (match_id,),
             )
             row = await cur.fetchone()
             if not row:
                 raise ValueError("Match not found")
+            if row["mode"] in _MEXICANO_MODES:
+                if score1 + score2 != MEXICANO_POINTS:
+                    raise ValueError(
+                        f"Сумма очков должна быть {MEXICANO_POINTS}, сейчас {score1 + score2}")
+            elif winner == 0:
+                raise ValueError("Счёт не может быть равным — нужен победитель")
             tid = row["tournament_id"]
             await db.execute(
                 "UPDATE matches SET score1=?, score2=?, winner=? WHERE id=?",
@@ -1733,6 +1785,52 @@ async def get_tournament_players(tid: int):
         return rows_to_list(await cur.fetchall())
 
 
+async def _mexicano_round_courts(tid: int, mode: str, seeded: bool) -> list[dict]:
+    """Courts for the next Mexicano round, seeded from the table: points, then
+    wins, then entry order. `seeded` is the opening round, which has no table
+    yet and goes by the starting order."""
+    from .pairing import mexicano_courts
+
+    tp = await get_tournament_players(tid)
+    table = {} if seeded else {
+        r["player_id"]: (r["points"], r["wins"]) for r in await get_leaderboard(tid)}
+
+    def key(p):
+        pts, wins = table.get(p["player_id"], (0, 0))
+        return (-pts, -wins, p["position"])
+
+    if mode == "mexicano":
+        partners = {} if seeded else await get_previous_round_partners(tid)
+        return mexicano_courts(sorted(tp, key=key), partners)
+    # Fixed pairs: partners sit on adjacent positions and share one score.
+    pairs = sorted((tp[i:i + 2] for i in range(0, len(tp) - 1, 2)), key=lambda pr: key(pr[0]))
+    return [{"court_num": i // 2 + 1, "team1": pairs[i], "team2": pairs[i + 1]}
+            for i in range(0, len(pairs) - 1, 2)]
+
+
+async def _advance_mexicano(t: dict, round_obj: dict) -> dict:
+    tid = t["id"]
+    courts_out = await _mexicano_round_courts(tid, t["mode"], seeded=False)
+    new_round_num = round_obj["round_num"] + 1
+    async with conn() as db:
+        await db.execute("UPDATE rounds SET status='done' WHERE id=?", (round_obj["id"],))
+        cur = await db.execute(
+            "INSERT INTO rounds(tournament_id, round_num) VALUES(?,?)", (tid, new_round_num))
+        rid = cur.lastrowid
+        for c in courts_out:
+            ids = [p["player_id"] for p in (*c["team1"], *c["team2"])]
+            await db.execute(
+                "INSERT INTO matches(round_id, court_num, p1, p2, p3, p4) VALUES(?,?,?,?,?,?)",
+                (rid, c["court_num"], *ids))
+            for pid in ids:
+                await db.execute(
+                    "UPDATE tournament_players SET current_court=? "
+                    "WHERE tournament_id=? AND player_id=?", (c["court_num"], tid, pid))
+        await db.execute("UPDATE tournaments SET current_round=? WHERE id=?", (new_round_num, tid))
+        await db.commit()
+    return {"ok": True, "new_round_num": new_round_num}
+
+
 async def advance_to_next_round(tid: int):
     """Validate all matches recorded → move players → create next round with
     pairing algorithm → return next round info. Mirrors padel-bot/handlers/game.py."""
@@ -1757,6 +1855,9 @@ async def advance_to_next_round(tid: int):
 
         cur = await db.execute("SELECT * FROM tournaments WHERE id=?", (tid,))
         t = row_to_dict(await cur.fetchone())
+
+        if t["mode"] in _MEXICANO_MODES:
+            return await _advance_mexicano(t, round_obj)
 
         # Americano: schedule is a fixed round-robin, not result-driven. Reveal
         # the next pre-determined round (or finish once every pair has met).
@@ -1875,7 +1976,7 @@ async def advance_to_next_round(tid: int):
                 "team2": [chunk[2], chunk[3]],
             })
     else:
-        courts_out = assign_courts(tp, t["num_courts"], pair_hist, last_partners)
+        courts_out = assign_courts(tp, t["num_courts"], pair_hist, last_partners, t["pair_balance"])
 
     # Create the new round + matches
     async with conn() as db:
@@ -1993,7 +2094,7 @@ async def eliminate_and_advance(tid: int, eliminate_ids: list[int]):
     tp = [p for p in await get_tournament_players(tid) if not p.get("eliminated")]
     pair_hist = await get_pair_history(tid)
     last_partners = await get_previous_round_partners(tid)
-    courts_out = assign_courts(tp, new_num, pair_hist, last_partners)
+    courts_out = assign_courts(tp, new_num, pair_hist, last_partners, t["pair_balance"])
 
     async with conn() as db:
         cur = await db.execute(
@@ -2539,6 +2640,7 @@ async def create_tournament(
     player_ids: list[int],
     court_labels: dict[int, str] | None = None,
     skip_7_8: bool = False,
+    pair_balance: str = "court",
 ) -> dict:
     """Create a new tournament with players, generate round 1, and activate it.
 
@@ -2547,8 +2649,10 @@ async def create_tournament(
     from .pairing import assign_courts
     import random
 
-    if mode not in ("rotating", "fixed", "americano", "groups8"):
-        raise ValueError("mode must be 'rotating', 'fixed', 'americano' or 'groups8'")
+    if mode not in ("rotating", "fixed", "americano", "groups8", *_MEXICANO_MODES):
+        raise ValueError(f"unknown mode: {mode}")
+    if pair_balance not in ("court", "pair"):
+        raise ValueError("pair_balance must be 'court' or 'pair'")
     if initial_order not in ("keep", "random", "smart"):
         raise ValueError("initial_order must be 'keep', 'random' or 'smart'")
     if len(player_ids) % 4 != 0:
@@ -2563,6 +2667,14 @@ async def create_tournament(
         court_points = {}
         initial_points = 1
         start_round = 10 ** 9
+    elif mode in _MEXICANO_MODES:
+        # Points are the rallies won, so court points don't apply either.
+        num_courts = len(player_ids) // 4
+        court_points = {}
+        initial_points = 1
+        start_round = 10 ** 9
+        if len(player_ids) < (4 if mode == "mexicano" else 8):
+            raise ValueError("Мало игроков для мексикано")
     elif mode == "americano":
         # Fixed-pair round-robin: pairs = players/2 (even), one match per court
         # each round, every pair meets every other once. Always 1 point per win,
@@ -2586,7 +2698,7 @@ async def create_tournament(
         # strongest four (Roman, 2026-09-06). This order also becomes each
         # player's position and starting court, which is what rounds 2+ read.
         strength = await _seeding_strength(ordered)
-        if mode == "rotating":
+        if mode in ("rotating", "mexicano"):
             ordered.sort(key=lambda pid: -strength[pid])
         else:
             # Fixed-pair modes: partners sit at adjacent positions and must stay
@@ -2602,7 +2714,7 @@ async def create_tournament(
                 pairs = [pairs[i] for i in (0, 3, 4, 7, 1, 2, 5, 6)]
             ordered = [p for pr in pairs for p in pr] + rest
     elif initial_order == "random":
-        if mode == "rotating":
+        if mode in ("rotating", "mexicano"):
             # KotC — individual seeding, shuffle players.
             random.shuffle(ordered)
         else:
@@ -2618,10 +2730,10 @@ async def create_tournament(
         await db.execute("BEGIN")
         try:
             cur = await db.execute(
-                """INSERT INTO tournaments(name, num_courts, mode, initial_order, initial_points, start_round, status, current_round, skip_7_8)
-                   VALUES(?,?,?,?,?,?,'active',1,?)""",
+                """INSERT INTO tournaments(name, num_courts, mode, initial_order, initial_points, start_round, status, current_round, skip_7_8, pair_balance)
+                   VALUES(?,?,?,?,?,?,'active',1,?,?)""",
                 (name.strip(), num_courts, mode, initial_order, initial_points, start_round,
-                 1 if skip_7_8 else 0),
+                 1 if skip_7_8 else 0, pair_balance),
             )
             tid = cur.lastrowid
 
@@ -2673,6 +2785,8 @@ async def create_tournament(
     elif mode == "americano":
         ordered_ids = [p["player_id"] for p in sorted(tp, key=lambda x: x["position"])]
         courts_out = _americano_round_courts(ordered_ids, 1)
+    elif mode == "mexicano_fixed" or (mode == "mexicano" and initial_order != "keep"):
+        courts_out = await _mexicano_round_courts(tid, mode, seeded=True)
     elif mode == "fixed":
         sorted_players = sorted(tp, key=lambda x: (x["current_court"] or 999, x["position"]))
         courts_out = []
@@ -2701,7 +2815,7 @@ async def create_tournament(
                 "team2": [chunk[2], chunk[3]],
             })
     else:
-        courts_out = assign_courts(tp, num_courts, {}, None)
+        courts_out = assign_courts(tp, num_courts, {}, None, pair_balance)
 
     async with conn() as db:
         for c in courts_out:
@@ -2770,17 +2884,15 @@ async def _share_text_schedule(t: dict) -> str:
         lines.append(f"  {n1}  ({l1})")
         lines.append(f"  vs")
         lines.append(f"  {n2}  ({l2})")
-        if m["winner"]:
+        if m["winner"] == 0:
+            lines.append(f"  = {m['score1']}:{m['score2']}")
+        elif m["winner"]:
             w = "TEAM 1" if m["winner"] == 1 else "TEAM 2"
             lines.append(f"  ✓ {w} won")
         lines.append("")
     return "\n".join(lines)
 
 
-# Fixed-pair modes score one row per PAIR, so a place belongs to two people
-# and their names are joined. Rotating scores individuals, so a shared place
-# is simply two rows carrying the same number (Roman, 2026-09-06).
-_PAIR_MODES = ("fixed", "americano", "groups8")
 
 
 async def _ranked_standings(t: dict) -> list[dict]:
@@ -2958,7 +3070,7 @@ async def get_tournament_cards(tid: int):
     for r in rows:
         place = rank[(r["points"], r["wins"])]
         partner = None
-        if t["mode"] == "fixed":
+        if t["mode"] in ("fixed", "mexicano_fixed"):
             mp = pos.get(r["pid"])
             if mp:
                 pp = mp + 1 if mp % 2 == 1 else mp - 1
@@ -3098,12 +3210,22 @@ ELO_NOSCORE_SHARE = 0.724
 # pull away from the field. Beating a coach and beating a C+ are worth the same
 # now (Liza, 2026-11-30). 0 disables it.
 ELO_WIN_CAP = 0.0255
-# Calibration is measured in TOURNAMENTS, not games (Liza, 2026-09-09): a
-# tournament is usually ~7 rounds, so a games threshold of 6 was satisfied by a
-# single evening. Three tournaments is what she considers enough to trust a
-# level. One row per (player, tournament) lands in elo_history, so that table
+# Both are counted in TOURNAMENTS, not games (Liza, 2026-09-09): a tournament is
+# usually ~7 rounds, so a games threshold of 6 was satisfied by a single
+# evening. One row per (player, tournament) lands in elo_history, so that table
 # is the count.
+#
+# How many before the club table gives a player a place. Raised from 3 for
+# everyone, not only for newcomers (Liza, 2026-12-24).
+ELO_VALID_TOURNAMENTS = 10
+# How many before the admin is asked whether the level was right. Stays at 3 on
+# purpose: a level typed wrong should not wait ten tournaments to be noticed,
+# and until this check is settled the level still moves the rating's anchor —
+# stretching that to ten would let a promotion hand out unearned rating.
 ELO_CAL_TOURNAMENTS = 3
+# No finished tournament for this long and a player leaves the club table. The
+# rating is kept, and the first tournament back returns them (Liza, 2026-12-24).
+ELO_INACTIVE_AFTER = "-3 months"
 # Whoever wins a tournament never leaves the evening with less than this.
 # Rating measures play against expectation, not placement, so a strong pair
 # could win on points and still lose rating — Roman won 03.12 and dropped
@@ -3114,6 +3236,21 @@ ELO_CAL_TOURNAMENTS = 3
 # from 1.65 to as much as 1.89, and still left winners in the red. This floor
 # touches only the evenings that need it (Roman, 2026-12-03).
 ELO_WINNER_FLOOR = 0.01
+
+
+def _rally_to_games(share: float) -> float:
+    """The share of GAMES a pair would take if it won this share of rallies.
+
+    Mexicano is scored in rallies and everything else in games, and the two are
+    not the same quantity: 14:10 is a comfortable win but only 58% of the
+    points, which read as games would be a near-draw and leave favourites short
+    of expectation every time. This is the standard probability of winning a
+    game (with advantage) given the probability of winning a rally: 14:10 → 70%.
+    """
+    p, q = share, 1 - share
+    if p <= 0 or q <= 0:
+        return float(p > 0)
+    return p ** 4 * (1 + 4 * q + 10 * q * q) + 20 * p ** 5 * q ** 3 / (1 - 2 * p * q)
 
 
 def elo_level_value(level: str) -> float:
@@ -3186,7 +3323,7 @@ async def recompute_club_elo(db):
     excluded = {pid for pid, p in prow.items() if p["rating_excluded"]}
 
     cur = await db.execute(
-        """SELECT m.p1, m.p2, m.p3, m.p4, m.winner, m.score1, m.score2, t.id AS tid
+        """SELECT m.p1, m.p2, m.p3, m.p4, m.winner, m.score1, m.score2, t.id AS tid, t.mode
            FROM matches m JOIN rounds r ON r.id=m.round_id
            JOIN tournaments t ON t.id=r.tournament_id
            WHERE t.status='finished' AND m.winner IS NOT NULL AND t.mode!='casual'
@@ -3251,6 +3388,8 @@ async def recompute_club_elo(db):
         s1, s2 = m["score1"], m["score2"]
         if s1 is not None and s2 is not None and (s1 + s2) > 0:
             act_a = s1 / (s1 + s2)
+            if m["mode"] in _MEXICANO_MODES:
+                act_a = _rally_to_games(act_a)
         else:
             act_a = (ELO_NOSCORE_SHARE if m["winner"] == 1
                      else 1.0 - ELO_NOSCORE_SHARE)
@@ -3407,7 +3546,18 @@ async def _rated_tournaments(db, pid: int) -> int:
 async def is_validating(db, pid: int) -> bool:
     """True while the player has not played enough tournaments for their rating
     — and therefore their level — to be trusted."""
-    return await _rated_tournaments(db, pid) < ELO_CAL_TOURNAMENTS
+    return await _rated_tournaments(db, pid) < ELO_VALID_TOURNAMENTS
+
+
+async def is_inactive(db, pid: int) -> bool:
+    """Off the club table: no rated tournament within ELO_INACTIVE_AFTER.
+    Someone who never played is dated from the day they were added."""
+    cur = await db.execute(
+        f"SELECT p.rating_excluded = 0 AND {_LAST_PLAYED} < date('now', ?) AS gone "
+        "FROM players p WHERE p.id=?",
+        (ELO_INACTIVE_AFTER, pid))
+    row = await cur.fetchone()
+    return bool(row and row["gone"])
 
 
 async def _apply_level(db, pid: int, level: str):
@@ -3423,7 +3573,7 @@ async def _apply_level(db, pid: int, level: str):
     B-sized anchor after ten games (Liza, 2026-09-09).
     """
     new_val = elo_start_value(level)
-    validating = await is_validating(db, pid)
+    validating = await _rated_tournaments(db, pid) < ELO_CAL_TOURNAMENTS
     cur = await db.execute(
         "SELECT elo_seed, COALESCE(calibration_reviewed, 0) FROM players WHERE id=?", (pid,))
     row = await cur.fetchone()
@@ -3658,6 +3808,13 @@ async def ensure_schema():
                 "ALTER TABLE players ADD COLUMN show_username INTEGER NOT NULL DEFAULT 0")
         except Exception:
             pass  # already there
+        # KotC pairing goal, chosen per tournament (Liza, 2026-12-24):
+        # 'court' = equal teams, 'pair' = equal partners. See pairing.py.
+        try:
+            await db.execute(
+                "ALTER TABLE tournaments ADD COLUMN pair_balance TEXT NOT NULL DEFAULT 'court'")
+        except Exception:
+            pass  # already there
         # The level check after the first three tournaments happens once. Until
         # now only players who joined through the bot ever got it — anyone an
         # admin added was marked verified on creation and passed calibration in
@@ -3881,7 +4038,7 @@ async def get_month_recaps(month: str):
             """SELECT m.p1, m.p2, m.p3, m.p4, m.winner
                FROM matches m JOIN rounds rd ON rd.id = m.round_id
                JOIN tournaments t ON t.id = rd.tournament_id
-               WHERE t.status='finished' AND t.mode!='casual' AND m.winner IS NOT NULL
+               WHERE t.status='finished' AND t.mode!='casual' AND m.winner IN (1, 2)
                  AND t.created_at>=? AND t.created_at<?""", (start, end))
         partner_stats: dict[int, dict[int, list[int]]] = {}
         for m in await cur.fetchall():
@@ -3893,9 +4050,9 @@ async def get_month_recaps(month: str):
 
         cur = await db.execute("SELECT id, name FROM players")
         names = {r["id"]: r["name"] for r in await cur.fetchall()}
-        cur = await db.execute("SELECT player_id, rank FROM rank_snapshots WHERE month=?",
+        cur = await db.execute("SELECT player_id FROM rank_snapshots WHERE month=? ORDER BY rank",
                                (prev_month(month),))
-        prev_rank = {r["player_id"]: r["rank"] for r in await cur.fetchall()}
+        prev_order = [r["player_id"] for r in await cur.fetchall()]
 
     by_player: dict[int, dict] = {}
     for r in rows:
@@ -3915,6 +4072,10 @@ async def get_month_recaps(month: str):
 
     board = [x for x in await get_elo_leaderboard() if not x["validating"]]
     cur_rank = {x["player_id"]: i for i, x in enumerate(board, 1)}
+    # Last month's places are re-counted among the players still on the board.
+    # People drop off it for not playing, and the threshold to be on it moved
+    # from 3 to 10 tournaments — neither is a place anyone climbed.
+    prev_rank = {pid: i for i, pid in enumerate((p for p in prev_order if p in cur_rank), 1)}
 
     out = []
     for pid, x in by_player.items():
