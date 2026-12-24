@@ -123,12 +123,14 @@ function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
   const cal = s.kind === 'calibrate';
   const down = s.kind === 'demote'
     || (cal && LEVEL_ORDER.indexOf(s.suggested) < LEVEL_ORDER.indexOf(s.level));
+  // The rating agrees with the level: nothing to change, only to confirm.
+  const same = cal && s.suggested === s.level;
   const accent = down ? T.burgundy : T.emerald;
   const label = s.kind === 'assign' ? t('admin.sugAssign') : (cal ? (down ? t('admin.sugDown') : t('admin.sugUp'))
     : s.kind === 'promote' ? t('admin.sugUp') : t('admin.sugDown'));
   const sub = s.kind === 'assign'
     ? t('admin.sugCalibrated', { g: s.games })
-    : cal ? t('admin.sugAfterCal')
+    : cal ? t('admin.sugAfterCal', { n: s.check ?? 3 })
     : t('club.playsAs', { lvl: s.elo_level });
   const busy = setLevel.isPending || keep.isPending;
   return (
@@ -147,8 +149,8 @@ function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
         }}>{s.name}</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
-          {s.kind !== 'assign' && <LevelBadge level={s.level} size="sm" />}
-          {s.kind !== 'assign' && <span style={{ color: T.textDim, fontSize: 12 }}>→</span>}
+          {s.kind !== 'assign' && !same && <LevelBadge level={s.level} size="sm" />}
+          {s.kind !== 'assign' && !same && <span style={{ color: T.textDim, fontSize: 12 }}>→</span>}
           <LevelBadge level={s.suggested} size="sm" />
           <span style={{ fontFamily: T.fontSerif, fontStyle: 'italic', fontSize: 11, color: T.muted, whiteSpace: 'nowrap' }}>
             · ELO {s.elo.toFixed(2)} · {sub}
@@ -160,7 +162,7 @@ function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
       <div style={cal
         ? { width: '100%', display: 'flex', justifyContent: 'flex-end', gap: 8, paddingLeft: 46 }
         : { display: 'contents' }}>
-      {cal && (
+      {cal && !same && (
         <button disabled={busy}
           onClick={() => keep.mutate(s.player_id, { onError: (e) => alert((e as Error).message) })}
           style={{
@@ -170,14 +172,14 @@ function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
           }}>{t('admin.sugKeep')}</button>
       )}
       <button disabled={busy}
-        onClick={() => setLevel.mutate({ pid: s.player_id, level: s.suggested }, {
+        onClick={() => same ? keep.mutate(s.player_id, { onError: (e) => alert((e as Error).message) }) : setLevel.mutate({ pid: s.player_id, level: s.suggested }, {
           onError: (e) => alert((e as Error).message),
         })}
         style={{
           background: accent, border: 'none', borderRadius: 999,
           color: T.cream, padding: '7px 12px', cursor: 'pointer', whiteSpace: 'nowrap',
           fontFamily: T.fontDisplay, fontSize: 11, fontWeight: 600, letterSpacing: 0.3,
-        }}>{label} {s.suggested}</button>
+        }}>{same ? t('admin.sugKeep') : label} {s.suggested}</button>
       </div>
     </div>
   );

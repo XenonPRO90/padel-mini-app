@@ -13,7 +13,7 @@ export interface Me {
   is_full_admin?: boolean;
   player: Player | null;       // linked participant (identity), or null
   join_status: string | null;  // 'pending' | 'approved' | 'rejected' | null
-  pending_requests?: number;   // count of pending join requests (full admins)
+  pending_requests?: number;   // join requests + level checks waiting (full admins)
 }
 
 // Who am I: admin flag + linked player. Identity rarely changes in a session.
