@@ -3466,10 +3466,31 @@ def calibration_target(level: str, elo: float):
     return min(nearest, key=lambda lv: abs(elo - elo_level_value(lv)))
 
 
+def _level_check_due(rated_t: int) -> int:
+    """Which level check a player has reached: after 3 tournaments, after 10,
+    or none yet (0). Every player gets both, whether or not the rating agrees
+    with the level — a check that stayed silent when they agreed is why Liza
+    never saw one (2026-12-24)."""
+    return next((n for n in (ELO_VALID_TOURNAMENTS, ELO_CAL_TOURNAMENTS) if rated_t >= n), 0)
+
+
+async def _settle_level_check(db, pid: int):
+    due = _level_check_due(await _rated_tournaments(db, pid))
+    await db.execute("UPDATE players SET level_check_seen=? WHERE id=?", (due, pid))
+
+
+async def count_level_checks() -> int:
+    """Checks waiting for an answer, for the requests badge. Ordinary
+    promote/demote hints are left out: they cannot be dismissed, so one of them
+    would keep the badge lit for good."""
+    return sum(s["kind"] in ("assign", "calibrate") for s in await get_level_suggestions())
+
+
 async def keep_calibrated_level(pid: int):
     """The admin looked at the post-calibration check and kept the level."""
     async with conn() as db:
         await db.execute("UPDATE players SET calibration_reviewed=1 WHERE id=?", (pid,))
+        await _settle_level_check(db, pid)
         await db.commit()
     return {"ok": True, "player_id": pid}
 
@@ -3483,7 +3504,7 @@ async def get_level_suggestions():
     async with conn() as db:
         cur = await db.execute(
             "SELECT id, name, level, photo_url, elo, elo_games, verified, elo_seed, "
-            "COALESCE(calibration_reviewed, 0) AS calibration_reviewed, "
+            "COALESCE(calibration_reviewed, 0) AS calibration_reviewed, level_check_seen, "
             "(SELECT COUNT(*) FROM elo_history h WHERE h.player_id = players.id) AS rated_t "
             "FROM players WHERE elo IS NOT NULL AND rating_excluded=0")
         rows = await cur.fetchall()
@@ -3502,13 +3523,13 @@ async def get_level_suggestions():
                 out.append({**base, "kind": "assign",
                             "suggested": calibration_target(lvl, elo) or lvl})
             continue
-        # A player an admin added already holds a level, so the check shows
-        # only when the rating points somewhere else, and only once.
-        if r["rated_t"] >= ELO_CAL_TOURNAMENTS and not r["calibration_reviewed"]:
-            target = calibration_target(lvl, elo)
-            if target:
-                out.append({**base, "kind": "calibrate", "suggested": target})
-                continue
+        # The level check: once after 3 tournaments and once after 10. When the
+        # rating agrees with the level it proposes that same level.
+        due = _level_check_due(r["rated_t"])
+        target = calibration_target(lvl, elo) if due else None
+        if due > r["level_check_seen"] or (target and not r["calibration_reviewed"]):
+            out.append({**base, "kind": "calibrate", "check": due, "suggested": target or lvl})
+            continue
         # Band-based (Liza): promote once ELO reaches the NEXT level's threshold;
         # demote only when a player has clearly bottomed out — sitting at the floor
         # (a full step below their level) — so mild ELO drift doesn't nag the admin.
@@ -3573,12 +3594,15 @@ async def _apply_level(db, pid: int, level: str):
     B-sized anchor after ten games (Liza, 2026-09-09).
     """
     new_val = elo_start_value(level)
-    validating = await _rated_tournaments(db, pid) < ELO_CAL_TOURNAMENTS
+    rated_t = await _rated_tournaments(db, pid)
+    validating = rated_t < ELO_CAL_TOURNAMENTS
     cur = await db.execute(
         "SELECT elo_seed, COALESCE(calibration_reviewed, 0) FROM players WHERE id=?", (pid,))
     row = await cur.fetchone()
     seed = row[0] if row is not None else None
-    reviewed = bool(row[1]) if row is not None else True
+    # Ten tournaments in, the rating is earned whether or not anyone answered
+    # the first check, so the level no longer moves its anchor upwards.
+    reviewed = bool(row[1]) or rated_t >= ELO_VALID_TOURNAMENTS if row is not None else True
 
     # The level settled at the end of calibration is where the player STARTS,
     # in either direction — the same thing the anchor does all through the
@@ -3617,6 +3641,7 @@ async def set_player_level(pid: int, level: str):
     level = _normalize_level(level)
     async with conn() as db:
         await _apply_level(db, pid, level)
+        await _settle_level_check(db, pid)
         await recompute_club_elo(db)
         await db.commit()
     return {"ok": True, "player_id": pid, "level": level}
@@ -3830,6 +3855,19 @@ async def ensure_schema():
                 """UPDATE players SET calibration_reviewed = 1
                     WHERE (SELECT COUNT(*) FROM elo_history h
                             WHERE h.player_id = players.id) > 5""")
+        except Exception:
+            pass  # already there
+
+        # Last level check settled by an admin: 0, 3 or 10 tournaments. Checks
+        # already behind a player when this shipped count as settled, so the
+        # queue starts empty instead of with half the club.
+        try:
+            await db.execute(
+                "ALTER TABLE players ADD COLUMN level_check_seen INTEGER NOT NULL DEFAULT 0")
+            await db.execute(
+                """UPDATE players SET level_check_seen =
+                     (SELECT CASE WHEN COUNT(*) >= 10 THEN 10 WHEN COUNT(*) >= 3 THEN 3 ELSE 0 END
+                        FROM elo_history h WHERE h.player_id = players.id)""")
         except Exception:
             pass  # already there
 

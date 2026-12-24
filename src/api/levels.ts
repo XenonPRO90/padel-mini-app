@@ -11,6 +11,7 @@ export interface LevelSuggestion {
   games: number;
   kind: 'assign' | 'calibrate' | 'promote' | 'demote';
   suggested: string;
+  check?: number;  // calibrate: 3 or 10 — which tournament count triggered it
 }
 
 export function useLevelSuggestions(enabled = true) {
@@ -28,6 +29,7 @@ export function useSetLevel() {
       api(`/api/players/${pid}/level`, { method: 'POST', body: JSON.stringify({ level }) }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['level-suggestions'] });
+      qc.invalidateQueries({ queryKey: ['me'] });
       qc.invalidateQueries({ queryKey: ['club-lb'] });
       qc.invalidateQueries({ queryKey: ['profile'] });
       qc.invalidateQueries({ queryKey: ['players'] });
@@ -41,6 +43,9 @@ export function useKeepLevel() {
   return useMutation({
     mutationFn: (pid: number) =>
       api(`/api/players/${pid}/calibration-keep`, { method: 'POST' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['level-suggestions'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['level-suggestions'] });
+      qc.invalidateQueries({ queryKey: ['me'] });
+    },
   });
 }

@@ -1033,7 +1033,8 @@ async def me(user=Depends(get_tg_user)):
             await q.set_player_lang(player["id"], want)
             player["lang"] = want
     join_status = None if player else await q.get_join_status(user["id"])
-    pending = await q.count_pending_join_requests() if is_full else 0
+    pending = (await q.count_pending_join_requests() + await q.count_level_checks()
+               if is_full else 0)
     return {
         "user": user, "features": FEATURES, "is_admin": is_adm,
         "admin_role": role, "is_full_admin": is_full, "player": player,
