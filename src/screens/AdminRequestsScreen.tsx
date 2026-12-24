@@ -130,7 +130,7 @@ function SuggestionRow({ s, last }: { s: LevelSuggestion; last: boolean }) {
     : s.kind === 'promote' ? t('admin.sugUp') : t('admin.sugDown'));
   const sub = s.kind === 'assign'
     ? t('admin.sugCalibrated', { g: s.games })
-    : cal ? t('admin.sugAfterCal', { n: s.check ?? 3 })
+    : cal ? t('admin.sugAfterCal', { n: s.tournaments ?? s.check ?? 3 })
     : t('club.playsAs', { lvl: s.elo_level });
   const busy = setLevel.isPending || keep.isPending;
   return (

@@ -3514,7 +3514,8 @@ async def get_level_suggestions():
         implied = elo_to_level(elo)
         base = {"player_id": r["id"], "name": r["name"], "level": lvl,
                 "photo_url": r["photo_url"], "elo": round(elo, 2),
-                "elo_level": implied, "games": r["elo_games"]}
+                "elo_level": implied, "games": r["elo_games"],
+                "tournaments": r["rated_t"]}
         if not r["verified"]:
             if r["rated_t"] >= ELO_CAL_TOURNAMENTS:
                 # A player who joined through the bot has no confirmed level at

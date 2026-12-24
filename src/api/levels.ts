@@ -11,6 +11,7 @@ export interface LevelSuggestion {
   games: number;
   kind: 'assign' | 'calibrate' | 'promote' | 'demote';
   suggested: string;
+  tournaments?: number;  // rated tournaments so far — an unanswered check keeps up with them
   check?: number;  // calibrate: 3 or 10 — which tournament count triggered it
 }
 
