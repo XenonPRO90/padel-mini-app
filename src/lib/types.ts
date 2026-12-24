@@ -69,7 +69,7 @@ export interface Match {
   match_id: number;
   court_num: number;
   court_label?: string | null;  // display label; falls back to court_num
-  winner: 1 | 2 | null;
+  winner: 0 | 1 | 2 | null;  // 0 = draw (Mexicano only)
   score1?: number | null;  // games won by team 1 (score-based modes)
   score2?: number | null;
   team1: MatchPlayer[];
@@ -100,11 +100,19 @@ export interface Round {
   matches_recorded?: number;
 }
 
+export type TournamentMode =
+  'fixed' | 'rotating' | 'americano' | 'groups8' | 'mexicano' | 'mexicano_fixed';
+
+export function modeLabel(mode: string): string {
+  return mode === 'mexicano_fixed' ? 'mexicano fix' : mode;
+}
+
 export interface Tournament {
   id: number;
   name: string;
   num_courts: number;
-  mode: 'fixed' | 'rotating' | 'americano' | 'groups8';
+  mode: TournamentMode;
+  match_points?: number;  // Mexicano: rallies in every match (both sides add up to it)
   initial_order: 'keep' | 'random' | 'smart';
   initial_points: number;
   start_round: number;
@@ -184,8 +192,10 @@ export interface ProfileCourt {
 export interface PlayerProfile {
   player: Player;
   elo_level?: string | null;
-  // Level not yet trusted: fewer than ELO_CAL_TOURNAMENTS rated tournaments.
+  // Level not yet trusted: fewer than ELO_VALID_TOURNAMENTS rated tournaments.
   validating?: boolean;
+  // No tournament for three months: off the club table until the next one.
+  inactive?: boolean;
   stats: {
     tournaments: number;
     games: number;

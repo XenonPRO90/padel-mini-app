@@ -19,6 +19,7 @@ interface Props {
 interface Resp {
   round: Round;
   matches: Match[];
+  match_points?: number | null;
 }
 
 interface Selection { matchId: number; slot: Slot; }
@@ -135,6 +136,7 @@ export function RoundDetailScreen({ tid, roundNum, mode, onBack }: Props) {
           match={winnerMatch}
           initialEditing
           scoreMode
+          totalPoints={data?.match_points}
           onClose={() => setWinnerMatch(null)}
         />
       )}

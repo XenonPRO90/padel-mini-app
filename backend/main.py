@@ -102,8 +102,9 @@ async def tournaments_active(tid: int | None = None, user=Depends(get_tg_user)):
         matches = await q.get_round_matches(round_obj["id"])
         court_pts = await q.get_court_points_map(t["id"])
         for m in matches:
-            m["points"] = court_pts.get(m["court_num"], t["initial_points"]) \
-                          if round_obj["round_num"] >= t["start_round"] else t["initial_points"]
+            m["points"] = q.MEXICANO_POINTS if t["mode"] in q._MEXICANO_MODES \
+                else court_pts.get(m["court_num"], t["initial_points"]) \
+                if round_obj["round_num"] >= t["start_round"] else t["initial_points"]
         round_payload = {
             **round_obj,
             "matches": matches,
@@ -111,13 +112,16 @@ async def tournaments_active(tid: int | None = None, user=Depends(get_tg_user)):
             "matches_recorded": sum(1 for m in matches if m["winner"] is not None),
         }
 
+    if t["mode"] in q._MEXICANO_MODES:
+        t["match_points"] = q.MEXICANO_POINTS
+
     leaderboard = await q.get_leaderboard(t["id"])
     payload = {
         "tournament": t,
         "round": round_payload,
         "leaderboard": leaderboard,
     }
-    if t["mode"] in ("fixed", "americano", "groups8"):
+    if t["mode"] in q._PAIR_MODES:
         payload["pair_leaderboard"] = await q.get_pair_leaderboard(t["id"])
     return payload
 
@@ -149,7 +153,7 @@ async def tournament_detail(tid: int, _user=Depends(get_tg_user)):
     # For fixed-pair tournaments (incl. americano, groups8) also return a
     # pair-level leaderboard (one row per pair instead of one per player) so the
     # UI can show places by pair rather than duplicating medals across partners.
-    if t["mode"] in ("fixed", "americano", "groups8"):
+    if t["mode"] in q._PAIR_MODES:
         payload["pair_leaderboard"] = await q.get_pair_leaderboard(tid)
     return payload
 
@@ -164,9 +168,11 @@ async def round_detail(tid: int, round_num: int, _user=Depends(get_tg_user)):
     court_pts = await q.get_court_points_map(tid)
     t = await q.get_tournament(tid)
     for m in matches:
-        m["points"] = court_pts.get(m["court_num"], t["initial_points"]) \
-                      if round_num >= t["start_round"] else t["initial_points"]
-    return {"round": target, "matches": matches}
+        m["points"] = q.MEXICANO_POINTS if t["mode"] in q._MEXICANO_MODES \
+            else court_pts.get(m["court_num"], t["initial_points"]) \
+            if round_num >= t["start_round"] else t["initial_points"]
+    return {"round": target, "matches": matches,
+            "match_points": q.MEXICANO_POINTS if t["mode"] in q._MEXICANO_MODES else None}
 
 
 # ─── Players ───────────────────────────────────────────────
@@ -924,7 +930,7 @@ async def tournament_delete(tid: int, _user=Depends(get_full_admin)):
 class TournamentCreateBody(BaseModel):
     name: str
     num_courts: int
-    mode: str  # 'rotating' | 'fixed'
+    mode: str  # 'rotating' | 'fixed' | 'americano' | 'groups8' | 'mexicano' | 'mexicano_fixed'
     initial_order: str  # 'keep' | 'random'
     initial_points: int
     start_round: int
@@ -932,6 +938,7 @@ class TournamentCreateBody(BaseModel):
     player_ids: list[int]
     court_labels: dict[int, str] | None = None  # {court_num: display label}
     skip_7_8: bool = False  # groups8: don't play the 7th-8th place match
+    pair_balance: str = "court"  # rotating: 'court' = equal teams, 'pair' = equal partners
 
 
 @app.post("/api/tournaments")
@@ -948,6 +955,7 @@ async def tournaments_create(body: TournamentCreateBody, _user=Depends(get_admin
             player_ids=body.player_ids,
             court_labels=body.court_labels,
             skip_7_8=body.skip_7_8,
+            pair_balance=body.pair_balance,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))

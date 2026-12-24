@@ -184,6 +184,13 @@ export function PlayerProfileScreen({ pid, onBack, onEdit, onOpenTournament }: P
                     color: T.cream, background: T.emerald, borderRadius: 999, padding: '2px 9px',
                   }}>{data.validating ? t('club.validating') : `ELO ${data.player.elo.toFixed(2)}`}</span>
                 )}
+                {data.inactive && (
+                  <span style={{
+                    fontFamily: T.fontDisplay, fontSize: 10, fontWeight: 700, letterSpacing: 0.5,
+                    color: T.muted, border: `1px solid ${T.rule}`, borderRadius: 999,
+                    padding: '2px 8px',
+                  }}>{t('club.inactive')}</span>
+                )}
                 {data.stats.club_rank && (
                   <span style={{
                     fontFamily: T.fontDisplay, fontSize: 10, fontWeight: 700, letterSpacing: 0.5,

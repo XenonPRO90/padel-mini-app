@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { api } from './client';
-import type { PlayerProfile, EloHistory } from '../lib/types';
+import type { PlayerProfile, EloHistory, TournamentMode } from '../lib/types';
 
 export type SideValue = 'right' | 'left' | 'both';
 
@@ -78,7 +78,8 @@ export function useCreateTournament() {
     mutationFn: (body: {
       name: string;
       num_courts: number;
-      mode: 'rotating' | 'fixed' | 'americano' | 'groups8';
+      mode: TournamentMode;
+      pair_balance?: 'court' | 'pair';
       initial_order: 'keep' | 'random' | 'smart';
       initial_points: number;
       start_round: number;
